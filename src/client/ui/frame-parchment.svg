@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" shape-rendering="crispEdges">
+	<!-- Parchment in a wooden frame with gold corners, cut into nine pieces by CSS (16 px from every edge). -->
+	<rect x="2" y="2" width="44" height="44" fill="#e6d5ab"/>
+	<rect x="8" y="8" width="32" height="32" fill="#ecdcb6"/>
+	<rect x="1" y="1" width="46" height="46" fill="none" stroke="#17100a" stroke-width="2"/>
+	<rect x="4" y="4" width="40" height="40" fill="none" stroke="#5b3d21" stroke-width="4"/>
+	<rect x="3.5" y="3.5" width="41" height="41" fill="none" stroke="#8a6234" stroke-width="1"/>
+	<rect x="6.5" y="6.5" width="35" height="35" fill="none" stroke="#2c1c0e" stroke-width="1"/>
+	<g fill="none" stroke="#e2bd62" stroke-width="2">
+		<path d="M3 14V3h11"/>
+		<path d="M34 3h11v11"/>
+		<path d="M45 34v11H34"/>
+		<path d="M14 45H3V34"/>
+	</g>
+	<g fill="#c8473b" stroke="#17100a" stroke-width="1">
+		<rect x="1.5" y="1.5" width="5" height="5"/>
+		<rect x="41.5" y="1.5" width="5" height="5"/>
+		<rect x="41.5" y="41.5" width="5" height="5"/>
+		<rect x="1.5" y="41.5" width="5" height="5"/>
+	</g>
+</svg>

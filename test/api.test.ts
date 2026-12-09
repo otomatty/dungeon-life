@@ -1,0 +1,86 @@
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import migration from "../migrations/0001_create_saves.sql?raw";
+import type { SaveData } from "../src/shared/save.ts";
+
+// These tests run inside the Workers runtime against a local D1 database.
+
+const save: SaveData = {
+	version: 2,
+	player: { x: 1.5, z: -2.25, facing: "left" },
+	timeOfDay: "night",
+	playTimeSec: 42,
+	gold: 120,
+	bestFloor: 2,
+	clears: 0,
+};
+
+function request(path: string, init?: RequestInit): Promise<Response> {
+	return exports.default.fetch(new Request(`https://game.example${path}`, init));
+}
+
+function put(path: string, body: string): Promise<Response> {
+	return request(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
+}
+
+beforeAll(async () => {
+	await env.DB.prepare(migration).run();
+});
+
+describe("save API", () => {
+	it("reports health without caching", async () => {
+		const response = await request("/api/health");
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ ok: true });
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+	});
+
+	it("returns an empty result for a player with no save", async () => {
+		const response = await request(`/api/saves/${crypto.randomUUID()}`);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ save: null, updatedAt: null });
+	});
+
+	it("stores a save and reads it back", async () => {
+		const playerId = crypto.randomUUID();
+		const stored = await put(`/api/saves/${playerId}`, JSON.stringify(save));
+		expect(stored.status).toBe(200);
+
+		const loaded = await request(`/api/saves/${playerId}`);
+		expect(loaded.status).toBe(200);
+		expect(await loaded.json()).toMatchObject({ save });
+	});
+
+	it("overwrites an earlier save for the same player", async () => {
+		const playerId = crypto.randomUUID();
+		await put(`/api/saves/${playerId}`, JSON.stringify(save));
+		await put(`/api/saves/${playerId}`, JSON.stringify({ ...save, playTimeSec: 99 }));
+
+		const loaded = await request(`/api/saves/${playerId}`);
+		expect(await loaded.json()).toMatchObject({ save: { playTimeSec: 99 } });
+	});
+
+	it("rejects an invalid player id", async () => {
+		const response = await put("/api/saves/not-a-uuid", JSON.stringify(save));
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "invalid_player_id" });
+	});
+
+	it("rejects malformed JSON and invalid save data", async () => {
+		const playerId = crypto.randomUUID();
+		expect((await put(`/api/saves/${playerId}`, "{not json")).status).toBe(400);
+		expect((await put(`/api/saves/${playerId}`, JSON.stringify({ ...save, version: 7 }))).status).toBe(400);
+		expect(await (await request(`/api/saves/${playerId}`)).json()).toMatchObject({ save: null });
+	});
+
+	it("rejects an oversized body", async () => {
+		const response = await put(`/api/saves/${crypto.randomUUID()}`, JSON.stringify({ padding: "x".repeat(8192) }));
+		expect(response.status).toBe(413);
+	});
+
+	it("answers unknown API routes with JSON", async () => {
+		const response = await request("/api/unknown");
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ error: "not_found" });
+	});
+});

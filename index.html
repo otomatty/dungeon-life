@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+		<meta name="theme-color" content="#0a0f24" />
+		<title>ダンジョンライフ</title>
+	</head>
+	<body>
+		<canvas id="game"></canvas>
+
+		<!-- Everything drawn over the game. Its frames and plates are described in src/client/style.css. -->
+		<div id="ui" class="pixel-ui">
+			<header id="topbar">
+				<!-- Where the hero is: the town, or a floor of a dungeon. -->
+				<div id="place" class="ui-plate">
+					<i class="ui-icon is-stairs" id="place-icon" hidden></i>
+					<b id="place-floor" hidden></b>
+					<span id="place-name"></span>
+				</div>
+
+				<!-- The hero's condition, shown only inside a dungeon. -->
+				<section id="stats" class="ui-plate" aria-label="主人公の状態" hidden>
+					<span class="ui-stat" id="stat-level"></span>
+					<div class="ui-gauge is-xp" id="gauge-xp">
+						<span>EXP</span><em></em>
+						<i class="ui-gauge-track"><b class="ui-gauge-fill"></b></i>
+					</div>
+					<div class="ui-gauge is-hp" id="gauge-hp">
+						<i class="ui-icon is-heart"></i><span>HP</span><em></em>
+						<i class="ui-gauge-track"><b class="ui-gauge-fill"></b></i>
+					</div>
+					<div class="ui-gauge is-food" id="gauge-food">
+						<img data-icon="bread" alt="" /><span>満腹度</span><em></em>
+						<i class="ui-gauge-track"><b class="ui-gauge-fill"></b></i>
+					</div>
+					<span class="ui-stat" id="stat-gold"><img data-icon="gold" alt="" /><b></b></span>
+					<span class="ui-stat" id="stat-turn"></span>
+				</section>
+
+				<!-- Gold kept in town, and the town's buttons. -->
+				<div id="purse" class="ui-plate"><img data-icon="gold" alt="所持金" /><b id="purse-gold"></b></div>
+				<div id="tools">
+					<button id="camera-toggle" class="ui-btn" type="button">カメラ</button>
+					<button id="time-toggle" class="ui-btn" type="button"></button>
+				</div>
+			</header>
+
+			<!-- Short notes under the place plate (how much torch is left). -->
+			<ul id="chips" hidden>
+				<li id="chip-light"><img data-icon="torch" alt="" />灯り <b></b></li>
+			</ul>
+
+			<!-- The map is drawn straight on the screen, with no window around it. -->
+			<aside id="minimap" aria-label="地図" hidden>
+				<canvas id="minimap-canvas"></canvas>
+			</aside>
+
+			<!-- Sliders for trying out camera angles; filled in by cameraPanel.ts. -->
+			<aside id="camera-panel" class="ui-window-gold" aria-label="カメラ調整" hidden></aside>
+
+			<!-- Name and health of the monster the hero is fighting; it follows the monster on screen. -->
+			<div id="target" aria-live="off" hidden>
+				<b id="target-name"></b>
+				<span id="target-hp"></span>
+				<i class="ui-gauge-track"><b class="ui-gauge-fill"></b></i>
+			</div>
+			<div id="floaters" aria-hidden="true"></div>
+
+			<section id="inventory" class="ui-window-parchment" aria-label="持ち物" hidden>
+				<header>
+					<h2>持ち物</h2>
+					<button id="inventory-close" type="button" aria-label="閉じる">×</button>
+				</header>
+				<ul id="inventory-list"></ul>
+				<div id="inventory-info">
+					<b id="inventory-name"></b>
+					<p id="inventory-hint"></p>
+				</div>
+				<button id="inventory-use" class="ui-btn" type="button">使う</button>
+			</section>
+
+			<footer id="bottombar">
+				<section id="log" class="ui-window-gold" role="log" aria-label="できごと" hidden></section>
+				<nav id="hotbar" aria-label="道具" hidden></nav>
+				<!-- With a keyboard: which keys do what, and what Space would do right now. -->
+				<div id="keys">
+					<p class="prompt" id="prompt-main" hidden><kbd></kbd><span></span></p>
+					<p class="prompt" id="prompt-second" hidden><kbd></kbd><span></span></p>
+					<p id="help"></p>
+				</div>
+			</footer>
+
+			<!-- Phones only: a direction pad under the left thumb, and under the right thumb the main button -->
+			<!-- (talk in town; fight or explore in a dungeon) and a small one for what is underfoot. -->
+			<div id="dpad" role="group" aria-label="移動">
+				<i class="is-up"></i><i class="is-right"></i><i class="is-down"></i><i class="is-left"></i>
+			</div>
+			<button id="touch-action" class="is-idle" type="button"></button>
+			<button id="touch-second" type="button" hidden></button>
+
+			<div id="dialogue" class="ui-window-gold" hidden>
+				<div id="dialogue-speaker" class="ui-plate"></div>
+				<p id="dialogue-text"></p>
+				<span id="dialogue-next" aria-hidden="true"></span>
+			</div>
+
+			<div id="toast" class="ui-plate" role="status"></div>
+		</div>
+
+		<div id="loading">読み込み中…</div>
+
+		<script type="module" src="/src/client/main.ts"></script>
+	</body>
+</html>

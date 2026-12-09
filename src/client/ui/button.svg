@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24" shape-rendering="crispEdges">
+	<!-- A bronze plate for buttons, cut into nine pieces by CSS (8 px from every edge). -->
+	<rect x="1" y="1" width="46" height="22" fill="#4b3a25" stroke="#17100a" stroke-width="2"/>
+	<rect x="3" y="3" width="42" height="18" fill="#5d4a2f"/>
+	<rect x="3" y="3" width="42" height="2" fill="#8f7445"/>
+	<rect x="3" y="19" width="42" height="2" fill="#35291a"/>
+	<rect x="2.5" y="2.5" width="43" height="19" fill="none" stroke="#c9a45a" stroke-width="1"/>
+	<g fill="#f0d896">
+		<rect x="4" y="4" width="2" height="2"/>
+		<rect x="42" y="4" width="2" height="2"/>
+		<rect x="4" y="18" width="2" height="2"/>
+		<rect x="42" y="18" width="2" height="2"/>
+	</g>
+</svg>

@@ -1,0 +1,526 @@
+import type { IconName } from "./game/art.ts";
+import { TEXT, type Conversation } from "./game/content.ts";
+import { ITEM_KINDS, ITEMS, MOBS, type ItemKind } from "./game/dungeon/content.ts";
+import { isOpen } from "./game/dungeon/floor.ts";
+import type { Run } from "./game/dungeon/run.ts";
+
+const CHARACTERS_PER_SECOND = 38;
+const TOAST_MS = 2400;
+const LOG_LINES = 3;
+const FLOAT_MS = 900;
+/** Size of one tile on the map, in canvas pixels, and the empty rim around the whole map. */
+const MAP_TILE = 6;
+const MAP_RIM = 3;
+
+const MAP_COLORS = {
+	/** Drawn under everything, a little larger than the floor, so the map has a dark outline. */
+	outline: "rgb(6 10 18 / 88%)",
+	floorSeen: "#86e6f2",
+	floorRemembered: "#2f8799",
+	hero: "#ffffff",
+	mob: "#ff4b3a",
+	chest: "#ffb52e",
+	stairs: "#ffe14d",
+	exit: "#f4ebd0",
+	gate: "#b9a6ff",
+	ink: "#0a0f1c",
+} as const;
+
+/** The hero's condition, as shown while exploring a dungeon. */
+export interface Status {
+	place: string;
+	floor: number;
+	level: number;
+	xp: number;
+	xpNext: number;
+	hp: number;
+	maxHp: number;
+	food: number;
+	light: number;
+	gold: number;
+	turn: number;
+}
+
+/** What a button (or its key) does right now. */
+export interface Control {
+	label: string;
+	/** Name of the key that does the same, shown to players with a keyboard. */
+	key: string;
+	/** "attack" paints the large button red. */
+	look?: "attack";
+	/** True while the hero keeps doing this by themselves; pressing again stops it. */
+	running?: boolean;
+}
+
+export interface Controls {
+	main: Control | null;
+	second: Control | null;
+}
+
+/** The monster the hero is fighting. */
+export interface Target {
+	name: string;
+	hp: number;
+	maxHp: number;
+}
+
+function element<T extends HTMLElement>(id: string): T {
+	const found = document.getElementById(id);
+	if (found === null) throw new Error(`Missing element #${id}`);
+	return found as T;
+}
+
+function create<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""): HTMLElementTagNameMap[K] {
+	const node = document.createElement(tag);
+	node.textContent = text;
+	return node;
+}
+
+/** An `<img>` that gets its picture once the art has loaded (see `Ui.setIcons`). */
+function icon(name: IconName): HTMLImageElement {
+	const image = create("img");
+	image.dataset["icon"] = name;
+	image.alt = "";
+	return image;
+}
+
+const percent = (value: number, max: number) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
+
+/** A bar with a number: finds its parts inside the element with the given id. */
+class Gauge {
+	private readonly box: HTMLElement;
+	private readonly fill: HTMLElement | null;
+	private readonly label: HTMLElement | null;
+
+	constructor(id: string) {
+		this.box = element(id);
+		this.fill = this.box.querySelector<HTMLElement>(".ui-gauge-fill");
+		this.label = this.box.querySelector<HTMLElement>("em");
+	}
+
+	set(value: number, max: number, text: string, warnWhenLow = false) {
+		if (this.fill !== null) this.fill.style.width = percent(value, max);
+		if (this.label !== null) this.label.textContent = text;
+		this.box.classList.toggle("is-low", warnWhenLow && value / max < 0.3);
+	}
+}
+
+/** The HTML layer drawn over the game canvas: status, map, bag, messages, talk and buttons. */
+export class Ui {
+	/** The phone controls: the direction pad, the large button and the small one. */
+	readonly pad = element<HTMLDivElement>("dpad");
+	readonly mainButton = element<HTMLButtonElement>("touch-action");
+	readonly secondButton = element<HTMLButtonElement>("touch-second");
+	readonly timeButton = element<HTMLButtonElement>("time-toggle");
+	/** Called when the player uses something from the bag. */
+	onUseItem: ((item: ItemKind) => void) | null = null;
+
+	private readonly loading = element<HTMLDivElement>("loading");
+	private readonly placeIcon = element<HTMLElement>("place-icon");
+	private readonly placeFloor = element<HTMLElement>("place-floor");
+	private readonly placeName = element<HTMLElement>("place-name");
+	private readonly stats = element<HTMLElement>("stats");
+	private readonly level = element<HTMLElement>("stat-level");
+	private readonly turn = element<HTMLElement>("stat-turn");
+	private readonly gold = element<HTMLElement>("stat-gold");
+	private readonly purse = element<HTMLElement>("purse-gold");
+	private readonly chips = element<HTMLElement>("chips");
+	private readonly lightChip = element<HTMLElement>("chip-light");
+	private readonly xpGauge = new Gauge("gauge-xp");
+	private readonly hpGauge = new Gauge("gauge-hp");
+	private readonly foodGauge = new Gauge("gauge-food");
+	private readonly minimap = element<HTMLElement>("minimap");
+	private readonly mapCanvas = element<HTMLCanvasElement>("minimap-canvas");
+	private readonly target = element<HTMLDivElement>("target");
+	private readonly targetName = element<HTMLElement>("target-name");
+	private readonly targetHp = element<HTMLElement>("target-hp");
+	private readonly logBox = element<HTMLElement>("log");
+	private readonly hotbar = element<HTMLElement>("hotbar");
+	private readonly help = element<HTMLParagraphElement>("help");
+	private readonly mainPrompt = element<HTMLElement>("prompt-main");
+	private readonly secondPrompt = element<HTMLElement>("prompt-second");
+	private controls = "";
+	private readonly floaters = element<HTMLDivElement>("floaters");
+	private readonly inventory = element<HTMLElement>("inventory");
+	private readonly inventoryName = element<HTMLElement>("inventory-name");
+	private readonly inventoryHint = element<HTMLElement>("inventory-hint");
+	private readonly inventoryUse = element<HTMLButtonElement>("inventory-use");
+	private readonly dialogue = element<HTMLDivElement>("dialogue");
+	private readonly speaker = element<HTMLDivElement>("dialogue-speaker");
+	private readonly text = element<HTMLParagraphElement>("dialogue-text");
+	private readonly toastBox = element<HTMLDivElement>("toast");
+
+	private readonly slots = new Map<ItemKind, HTMLButtonElement>();
+	private readonly rows = new Map<ItemKind, HTMLButtonElement>();
+	private readonly bagButton = create("button");
+	private bag: Readonly<Record<ItemKind, number>> = { potion: 0, bread: 0, torch: 0, recall: 0 };
+	private selected: ItemKind = "potion";
+	private icons: Readonly<Record<IconName, string>> | null = null;
+	private inDungeon = false;
+	private bagOpen = false;
+
+	private conversation: Conversation | null = null;
+	private lineIndex = 0;
+	private shownCharacters = 0;
+	private toastTimer: number | undefined;
+
+	constructor() {
+		this.buildBag();
+		element("inventory-close").addEventListener("click", () => this.toggleInventory(false));
+		this.inventoryUse.addEventListener("click", () => this.onUseItem?.(this.selected));
+		// Tapping the dialogue box advances it, the same as the action button.
+		this.dialogue.addEventListener("pointerdown", (event) => {
+			event.stopPropagation();
+			this.advanceDialogue();
+		});
+		window.addEventListener("keydown", (event) => this.onKey(event));
+		this.setMode("town");
+	}
+
+	/** Gives every `<img data-icon>` of the furniture its picture. Call once the art has loaded. */
+	setIcons(icons: Readonly<Record<IconName, string>>) {
+		this.icons = icons;
+		this.fillIcons(document.body);
+	}
+
+	/** Switches the furniture between the town and a dungeon. */
+	setMode(mode: "town" | "dungeon") {
+		this.inDungeon = mode === "dungeon";
+		document.body.classList.toggle("in-dungeon", this.inDungeon);
+		for (const part of [
+			this.stats,
+			this.chips,
+			this.minimap,
+			this.logBox,
+			this.hotbar,
+			this.placeIcon,
+			this.placeFloor,
+		]) {
+			part.hidden = !this.inDungeon;
+		}
+		if (!this.inDungeon) this.placeName.textContent = TEXT.townName;
+		this.help.textContent = this.inDungeon ? TEXT.helpDungeon : TEXT.helpTown;
+		this.logBox.replaceChildren();
+		this.toggleInventory(false);
+		this.setTarget(null);
+	}
+
+	/** Gold kept in town. */
+	setPurse(gold: number) {
+		this.purse.textContent = `${gold.toLocaleString()} G`;
+	}
+
+	setStatus(status: Status) {
+		this.placeFloor.textContent = `B${status.floor}F`;
+		this.placeName.textContent = status.place;
+		this.level.textContent = `LV ${status.level}`;
+		this.turn.textContent = `TURN ${status.turn}`;
+		const goldText = this.gold.querySelector("b");
+		if (goldText !== null) goldText.textContent = `${status.gold.toLocaleString()} G`;
+		this.xpGauge.set(status.xp, status.xpNext, `${status.xp} / ${status.xpNext}`);
+		this.hpGauge.set(status.hp, status.maxHp, `${status.hp} / ${status.maxHp}`, true);
+		this.foodGauge.set(status.food, 100, `${status.food}%`, true);
+		const light = this.lightChip.querySelector("b");
+		if (light !== null) light.textContent = `${status.light}`;
+		this.lightChip.classList.toggle("is-low", status.light < 30);
+	}
+
+	/** Shows how many of each thing the hero carries, on the quick slots and in the bag. */
+	setItems(bag: Readonly<Record<ItemKind, number>>) {
+		this.bag = bag;
+		for (const kind of ITEM_KINDS) {
+			const slot = this.slots.get(kind);
+			const count = slot?.querySelector("b");
+			if (slot !== undefined) slot.disabled = bag[kind] <= 0;
+			if (count != null) count.textContent = `${bag[kind]}`;
+			const row = this.rows.get(kind);
+			const rowCount = row?.querySelector("b");
+			row?.classList.toggle("is-empty", bag[kind] <= 0);
+			if (rowCount != null) rowCount.textContent = `×${bag[kind]}`;
+		}
+		this.select(this.selected);
+	}
+
+	/**
+	 * Draws what the hero knows of the floor straight on the screen: its shape (bright where they
+	 * are looking, dimmer where they only remember) and what stands on it.
+	 *
+	 *   white dot: the hero        red dot: a monster in view      orange square: a chest still shut
+	 *   yellow notched square: stairs down  pale door: the way out          violet diamond: the gate home
+	 */
+	drawMap(run: Run) {
+		const { plan, hero } = run;
+		const canvas = this.mapCanvas;
+		const width = plan.width * MAP_TILE + MAP_RIM * 2;
+		const height = plan.depth * MAP_TILE + MAP_RIM * 2;
+		if (canvas.width !== width || canvas.height !== height) {
+			canvas.width = width;
+			canvas.height = height;
+		}
+		const context = canvas.getContext("2d");
+		if (context === null) return;
+		context.setTransform(1, 0, 0, 1, 0, 0);
+		context.clearRect(0, 0, width, height);
+		context.translate(MAP_RIM, MAP_RIM);
+		const T = MAP_TILE;
+		const seen = (tx: number, tz: number) => run.seen[tz * plan.width + tx] === true;
+		const known: { tx: number; tz: number }[] = [];
+		for (let tz = 0; tz < plan.depth; tz++) {
+			for (let tx = 0; tx < plan.width; tx++) if (seen(tx, tz) && isOpen(plan, tx, tz)) known.push({ tx, tz });
+		}
+		context.fillStyle = MAP_COLORS.outline;
+		for (const { tx, tz } of known) context.fillRect(tx * T - 2, tz * T - 2, T + 4, T + 4);
+		for (const { tx, tz } of known) {
+			context.fillStyle = run.sees(tx, tz) ? MAP_COLORS.floorSeen : MAP_COLORS.floorRemembered;
+			context.fillRect(tx * T, tz * T, T, T);
+		}
+
+		/** A filled square with a dark edge, a little smaller than a tile. */
+		const square = (tx: number, tz: number, color: string) => {
+			context.fillStyle = MAP_COLORS.ink;
+			context.fillRect(tx * T, tz * T, T, T);
+			context.fillStyle = color;
+			context.fillRect(tx * T + 1, tz * T + 1, T - 2, T - 2);
+		};
+		const dot = (tx: number, tz: number, color: string, radius: number) => {
+			context.beginPath();
+			context.arc(tx * T + T / 2, tz * T + T / 2, radius + 1, 0, Math.PI * 2);
+			context.fillStyle = MAP_COLORS.ink;
+			context.fill();
+			context.beginPath();
+			context.arc(tx * T + T / 2, tz * T + T / 2, radius, 0, Math.PI * 2);
+			context.fillStyle = color;
+			context.fill();
+		};
+		if (run.floor === 1 && seen(plan.start.tx, plan.start.tz)) {
+			// The way out: a little doorway.
+			square(plan.start.tx, plan.start.tz, MAP_COLORS.exit);
+			context.fillStyle = MAP_COLORS.ink;
+			context.fillRect(plan.start.tx * T + 2, plan.start.tz * T + 2, T - 4, T - 2);
+		}
+		if (run.stairsOpen && seen(plan.stairs.tx, plan.stairs.tz)) {
+			// The stairs down: a square with a step cut out of one corner.
+			const { tx, tz } = plan.stairs;
+			square(tx, tz, MAP_COLORS.stairs);
+			context.fillStyle = MAP_COLORS.ink;
+			context.fillRect(tx * T + 1, tz * T + 1, 2, 2);
+		}
+		if (run.gate !== null) {
+			// The gate home: a diamond.
+			const x = run.gate.tx * T + T / 2;
+			const z = run.gate.tz * T + T / 2;
+			for (const [size, color] of [
+				[T * 0.9, MAP_COLORS.ink],
+				[T * 0.65, MAP_COLORS.gate],
+			] as const) {
+				context.beginPath();
+				context.moveTo(x, z - size);
+				context.lineTo(x + size, z);
+				context.lineTo(x, z + size);
+				context.lineTo(x - size, z);
+				context.closePath();
+				context.fillStyle = color;
+				context.fill();
+			}
+		}
+		for (const chest of run.chests) {
+			if (!chest.opened && seen(chest.tx, chest.tz)) square(chest.tx, chest.tz, MAP_COLORS.chest);
+		}
+		for (const mob of run.mobs) {
+			// A mimic that has not stirred looks like any other chest here too, once it has been seen.
+			if (mob.kind === "mimic" && !mob.awake) {
+				if (seen(mob.tx, mob.tz)) square(mob.tx, mob.tz, MAP_COLORS.chest);
+				continue;
+			}
+			// As on the main screen: only monsters the hero sees right now.
+			if (run.sees(mob.tx, mob.tz)) dot(mob.tx, mob.tz, MAP_COLORS.mob, MOBS[mob.kind].boss ? T * 0.75 : T * 0.42);
+		}
+		dot(hero.tx, hero.tz, MAP_COLORS.hero, T * 0.5);
+	}
+
+	/**
+	 * Shows the name and health of the monster being fought above its head, or hides them.
+	 * The position is where the top of the monster is on screen, in CSS pixels.
+	 */
+	setTarget(target: Target | null, xPx = 0, yPx = 0) {
+		this.target.hidden = target === null;
+		if (target === null) return;
+		// A tall monster near the top of the screen must not push its label under the status bar.
+		const highest = this.stats.offsetTop + this.stats.offsetHeight + this.target.offsetHeight;
+		this.target.style.left = `${xPx}px`;
+		this.target.style.top = `${Math.max(yPx, highest)}px`;
+		if (this.targetName.textContent !== target.name) this.targetName.textContent = target.name;
+		const hp = `(HP ${target.hp} / ${target.maxHp})`;
+		if (this.targetHp.textContent === hp) return;
+		this.targetHp.textContent = hp;
+		const fill = this.target.querySelector<HTMLElement>(".ui-gauge-fill");
+		if (fill !== null) fill.style.width = percent(target.hp, target.maxHp);
+	}
+
+	/** Adds a line to the short list of things that just happened. */
+	log(text: string, turn: number | null = null) {
+		const line = create("p");
+		if (turn !== null) line.append(create("b", `[Turn ${turn}]`));
+		line.append(text);
+		this.logBox.append(line);
+		while (this.logBox.childElementCount > LOG_LINES) this.logBox.firstElementChild?.remove();
+	}
+
+	/** Shows a number that drifts up from a point on the screen (damage dealt, taken or healed). */
+	float(xPx: number, yPx: number, text: string, kind: "hit" | "hurt" | "heal") {
+		const label = create("span", text);
+		label.className = `is-${kind}`;
+		label.style.left = `${xPx}px`;
+		label.style.top = `${yPx}px`;
+		this.floaters.append(label);
+		window.setTimeout(() => label.remove(), FLOAT_MS);
+	}
+
+	get dialogueOpen(): boolean {
+		return this.conversation !== null;
+	}
+
+	hideLoading() {
+		this.loading.hidden = true;
+	}
+
+	showError(message: string) {
+		this.loading.hidden = false;
+		this.loading.textContent = message;
+	}
+
+	/**
+	 * Says what the two controls do right now. On a phone these are the labels of the large and the
+	 * small button; with a keyboard they are notes beside the keys' names. A control with no label
+	 * has nothing to do: the large button is dimmed, the small one is not shown.
+	 */
+	setControls(controls: Controls) {
+		const { main, second } = controls;
+		const state = JSON.stringify(controls);
+		if (state === this.controls) return;
+		this.controls = state;
+		this.mainButton.textContent = main?.label ?? "";
+		this.mainButton.classList.toggle("is-idle", main === null);
+		this.mainButton.classList.toggle("is-attack", main?.look === "attack");
+		this.mainButton.classList.toggle("is-running", main?.running === true);
+		this.secondButton.textContent = second?.label ?? "";
+		this.secondButton.hidden = second === null;
+		const note = (box: HTMLElement, control: Control | null) => {
+			box.hidden = control === null;
+			const [key, label] = [box.querySelector("kbd"), box.querySelector("span")];
+			if (key !== null) key.textContent = control?.key ?? "";
+			if (label !== null) label.textContent = control?.label ?? "";
+		};
+		note(this.mainPrompt, main);
+		note(this.secondPrompt, second);
+	}
+
+	setTimeLabel(label: string) {
+		this.timeButton.textContent = label;
+	}
+
+	toast(message: string) {
+		this.toastBox.textContent = message;
+		this.toastBox.classList.add("is-visible");
+		window.clearTimeout(this.toastTimer);
+		this.toastTimer = window.setTimeout(() => this.toastBox.classList.remove("is-visible"), TOAST_MS);
+	}
+
+	startDialogue(conversation: Conversation) {
+		this.conversation = conversation;
+		this.lineIndex = 0;
+		this.shownCharacters = 0;
+		this.speaker.textContent = conversation.speaker;
+		this.text.textContent = "";
+		this.dialogue.hidden = false;
+	}
+
+	/** Finishes the line being typed, or moves on to the next line (closing after the last). */
+	advanceDialogue() {
+		if (this.conversation === null) return;
+		const line = this.conversation.lines[this.lineIndex] ?? "";
+		if (this.shownCharacters < line.length) {
+			this.shownCharacters = line.length;
+			this.text.textContent = line;
+			return;
+		}
+		this.lineIndex += 1;
+		this.shownCharacters = 0;
+		if (this.lineIndex >= this.conversation.lines.length) {
+			this.conversation = null;
+			this.dialogue.hidden = true;
+		}
+	}
+
+	/** Types the current line out one character at a time. */
+	update(deltaSec: number) {
+		if (this.conversation === null) return;
+		const line = this.conversation.lines[this.lineIndex] ?? "";
+		if (this.shownCharacters >= line.length) return;
+		this.shownCharacters = Math.min(line.length, this.shownCharacters + deltaSec * CHARACTERS_PER_SECOND);
+		this.text.textContent = line.slice(0, Math.floor(this.shownCharacters));
+	}
+
+	/** Builds the quick slots along the bottom and the rows of the bag window. */
+	private buildBag() {
+		const list = element("inventory-list");
+		ITEM_KINDS.forEach((kind, index) => {
+			const { name, hint } = ITEMS[kind];
+			const slot = create("button");
+			slot.type = "button";
+			slot.title = `${name}：${hint}`;
+			slot.setAttribute("aria-label", name);
+			slot.append(create("kbd", `${index + 1}`), icon(kind), create("b"));
+			slot.addEventListener("click", () => this.onUseItem?.(kind));
+			this.hotbar.append(slot);
+			this.slots.set(kind, slot);
+
+			const row = create("button");
+			row.type = "button";
+			row.append(icon(kind), create("span", name), create("b"));
+			row.addEventListener("click", () => this.select(kind));
+			const item = create("li");
+			item.append(row);
+			list.append(item);
+			this.rows.set(kind, row);
+		});
+		this.bagButton.type = "button";
+		this.bagButton.title = TEXT.bag;
+		this.bagButton.setAttribute("aria-label", TEXT.bag);
+		this.bagButton.append(create("kbd", "I"), icon("bag"));
+		this.bagButton.addEventListener("click", () => this.toggleInventory(!this.bagOpen));
+		this.hotbar.append(this.bagButton);
+	}
+
+	private fillIcons(root: ParentNode) {
+		if (this.icons === null) return;
+		for (const image of root.querySelectorAll<HTMLImageElement>("img[data-icon]")) {
+			const url = this.icons[image.dataset["icon"] as IconName];
+			if (url !== undefined) image.src = url;
+		}
+	}
+
+	private toggleInventory(open: boolean) {
+		this.bagOpen = open;
+		this.inventory.hidden = !open;
+		this.bagButton.classList.toggle("is-open", open);
+	}
+
+	/** Marks a row of the bag window and shows what that thing does. */
+	private select(kind: ItemKind) {
+		this.selected = kind;
+		for (const [rowKind, row] of this.rows) row.classList.toggle("is-selected", rowKind === kind);
+		this.inventoryName.textContent = ITEMS[kind].name;
+		this.inventoryHint.textContent = ITEMS[kind].hint;
+		this.inventoryUse.disabled = this.bag[kind] <= 0;
+	}
+
+	/** Number keys use the quick slots; I opens the bag. Only underground, where there is a bag to use. */
+	private onKey(event: KeyboardEvent) {
+		if (!this.inDungeon || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+		const kind = ITEM_KINDS[Number(event.key) - 1];
+		if (kind !== undefined) this.onUseItem?.(kind);
+		else if (event.key === "i" || event.key === "I") this.toggleInventory(!this.bagOpen);
+		else if (event.key === "Escape") this.toggleInventory(false);
+	}
+}

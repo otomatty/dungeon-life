@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" shape-rendering="crispEdges">
+	<!-- Dark window with a gold frame, cut into nine pieces by CSS (16 px from every edge). -->
+	<rect x="2" y="2" width="44" height="44" fill="#12141d" fill-opacity="0.93"/>
+	<rect x="1" y="1" width="46" height="46" fill="none" stroke="#17100a" stroke-width="2"/>
+	<rect x="3.5" y="3.5" width="41" height="41" fill="none" stroke="#b98f45" stroke-width="1"/>
+	<rect x="5" y="5" width="38" height="38" fill="none" stroke="#5a4320" stroke-width="2"/>
+	<rect x="6.5" y="6.5" width="35" height="35" fill="none" stroke="#17100a" stroke-width="1"/>
+	<g fill="none" stroke="#f0d896" stroke-width="2">
+		<path d="M3 13V3h10"/>
+		<path d="M35 3h10v10"/>
+		<path d="M45 35v10H35"/>
+		<path d="M13 45H3V35"/>
+	</g>
+	<g fill="#4aa3df" stroke="#17100a" stroke-width="1">
+		<rect x="1.5" y="1.5" width="5" height="5"/>
+		<rect x="41.5" y="1.5" width="5" height="5"/>
+		<rect x="41.5" y="41.5" width="5" height="5"/>
+		<rect x="1.5" y="41.5" width="5" height="5"/>
+	</g>
+	<g fill="#bfe4ff">
+		<rect x="3" y="3" width="1" height="1"/>
+		<rect x="43" y="3" width="1" height="1"/>
+		<rect x="43" y="43" width="1" height="1"/>
+		<rect x="3" y="43" width="1" height="1"/>
+	</g>
+</svg>
