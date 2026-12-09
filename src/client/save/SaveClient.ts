@@ -1,7 +1,10 @@
 import { isPlayerId, parseSaveData, type SaveData } from "../../shared/save.ts";
 
-const PLAYER_ID_KEY = "pixel-diorama:player-id";
-const LOCAL_SAVE_KEY = "pixel-diorama:save";
+const KEY_PREFIX = "dungeon-life:";
+/** The prefix used under the project's earlier name; saves made then are still read. */
+const OLD_KEY_PREFIX = "pixel-diorama:";
+const PLAYER_ID_KEY = `${KEY_PREFIX}player-id`;
+const LOCAL_SAVE_KEY = `${KEY_PREFIX}save`;
 const REQUEST_TIMEOUT_MS = 4000;
 
 export type SaveLocation = "server" | "device";
@@ -12,7 +15,9 @@ const memory = new Map<string, string>();
 
 function readStored(key: string): string | null {
 	try {
-		return window.localStorage.getItem(key) ?? memory.get(key) ?? null;
+		const stored =
+			window.localStorage.getItem(key) ?? window.localStorage.getItem(key.replace(KEY_PREFIX, OLD_KEY_PREFIX));
+		return stored ?? memory.get(key) ?? null;
 	} catch {
 		return memory.get(key) ?? null;
 	}

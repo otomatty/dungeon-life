@@ -12,7 +12,9 @@ import {
 } from "./game/camera.ts";
 
 // The version changes whenever the defaults change enough that old saved values should be dropped.
-const STORAGE_KEY = "pixel-diorama:camera:v2";
+const STORAGE_KEY = "dungeon-life:camera:v2";
+/** The key used under the project's earlier name; settings saved then are still read. */
+const OLD_STORAGE_KEY = "pixel-diorama:camera:v2";
 const LABELS: Record<CameraKey, string> = {
 	pitch: "角度",
 	distance: "距離",
@@ -45,7 +47,9 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
 /** Settings the player changed are kept in this browser, separately for wide and tall screens. */
 function loadStored(): Partial<Record<Orientation, CameraSettings>> {
 	try {
-		const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
+		const parsed: unknown = JSON.parse(
+			window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(OLD_STORAGE_KEY) ?? "null",
+		);
 		if (typeof parsed !== "object" || parsed === null) return {};
 		const record = parsed as Record<string, unknown>;
 		const result: Partial<Record<Orientation, CameraSettings>> = {};

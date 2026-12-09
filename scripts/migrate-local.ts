@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 /** Name `cf dev` gives a D1 database that has no ID yet: "<binding>-<worker name>". */
-const database = process.argv[2] ?? "DB-pixel-diorama";
+const database = process.argv[2] ?? "DB-dungeon-life";
 const migrationsDir = path.resolve(import.meta.dirname, "../migrations");
 
 function run(sql: string): unknown[][] {

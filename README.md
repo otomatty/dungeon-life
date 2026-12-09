@@ -284,7 +284,7 @@ UUID を知っていれば誰でもそのセーブを読み書きできます。
 
 ```sh
 cf auth login
-bun run deploy     # 初回は D1 データベース(pixel-diorama-db)も自動で作られる
+bun run deploy     # 初回は D1 データベース(dungeon-life-db)も自動で作られる
 cf d1 list         # 作られたデータベースの ID を確認
 cf d1 migrations apply <データベースID>
 ```

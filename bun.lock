@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pixel-diorama",
+      "name": "dungeon-life",
       "dependencies": {
         "hono": "^5.0.0",
         "postprocessing": "^6.39.6",
