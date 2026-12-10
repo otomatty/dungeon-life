@@ -91,14 +91,23 @@ export function clampCamera(settings: CameraSettings): CameraSettings {
 /** Reads settings from untrusted data (for example browser storage). Returns null if anything is missing. */
 export function parseCamera(input: unknown): CameraSettings | null {
 	if (typeof input !== "object" || input === null) return null;
-	const record = input as Record<string, unknown>;
-	const values: Partial<CameraSettings> = {};
-	for (const key of CAMERA_KEYS) {
-		const value = record[key];
-		if (typeof value !== "number" || !Number.isFinite(value)) return null;
-		values[key] = value;
+	if (!("pitch" in input && "distance" in input && "fov" in input && "blur" in input && "focusRange" in input)) {
+		return null;
 	}
-	return clampCamera(values as CameraSettings);
+	const { pitch, distance, fov, blur, focusRange } = input;
+	if (
+		!isFiniteNumber(pitch) ||
+		!isFiniteNumber(distance) ||
+		!isFiniteNumber(fov) ||
+		!isFiniteNumber(blur) ||
+		!isFiniteNumber(focusRange)
+	)
+		return null;
+	return clampCamera({ pitch, distance, fov, blur, focusRange });
+}
+
+function isFiniteNumber(value: unknown): value is number {
+	return typeof value === "number" && Number.isFinite(value);
 }
 
 /** Where the camera sits relative to the point it looks at: up (y) and south (z). */

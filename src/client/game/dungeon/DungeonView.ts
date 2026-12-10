@@ -2,13 +2,13 @@ import {
 	BufferGeometry,
 	Float32BufferAttribute,
 	Group,
+	Material,
 	Mesh,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
 	PlaneGeometry,
 	PointLight,
 	Vector3,
-	type Material,
 	type Texture,
 } from "three";
 import { KIT_TEXTURE_SPAN, type Art, type SpriteArt, type StripArt } from "../art.ts";
@@ -197,7 +197,8 @@ function perTile(material: MeshLambertMaterial, fades = false): MeshLambertMater
 }
 
 interface MobSprite {
-	mesh: Mesh;
+	mesh: Mesh<PlaneGeometry, MeshLambertMaterial>;
+	goal: { x: number; z: number };
 	/** The sprite's own copy of the strip; shifting it chooses the frame. Null for single pictures. */
 	texture: Texture | null;
 	frames: number;
@@ -260,7 +261,7 @@ export class DungeonView {
 	private readonly gridTexture = createGridTexture();
 	private level = new Group();
 	private readonly mobs = new Map<number, MobSprite>();
-	private readonly chests = new Map<string, Mesh>();
+	private readonly chests = new Map<string, { mesh: Mesh; opened: boolean }>();
 	private readonly stairs: Mesh;
 	private readonly gate: Group;
 	private readonly gateLight = new PointLight(GATE_COLOR, 0, 7, 1);
@@ -321,7 +322,7 @@ export class DungeonView {
 		this.clearLevel();
 		for (const sprite of this.mobs.values()) this.discard(sprite);
 		this.mobs.clear();
-		for (const chest of this.chests.values()) this.object.remove(chest);
+		for (const { mesh } of this.chests.values()) this.object.remove(mesh);
 		this.chests.clear();
 
 		const open = (tx: number, tz: number) => isOpen(plan, tx, tz);
@@ -462,15 +463,16 @@ export class DungeonView {
 				this.discard(sprite);
 				sprite = undefined;
 			}
-			const { x, z } = this.worldOf(mob);
+			const goal = this.worldOf(mob);
+			const { x, z } = goal;
 			if (sprite === undefined) {
-				sprite = this.createMob(mob, look);
+				sprite = this.createMob(mob, look, goal);
 				sprite.mesh.position.set(x, 0, z);
 				this.mobs.set(mob.id, sprite);
 				this.object.add(sprite.mesh);
 			}
 			sprite.awake = mob.awake;
-			sprite.mesh.userData.goal = { x, z };
+			sprite.goal = goal;
 			if (immediate) sprite.mesh.position.set(x, 0, z);
 			// A monster shows only while the hero sees the tile it stands on. A mimic that has not
 			// stirred is furniture, like any chest: once seen, it stays in the picture.
@@ -480,20 +482,20 @@ export class DungeonView {
 		for (const chest of run.chests) {
 			const key = `${chest.tx},${chest.tz}`;
 			const art = chest.opened ? sprites.chestOpen : sprites.chest;
-			let mesh = this.chests.get(key);
-			if (mesh !== undefined && mesh.userData.opened !== chest.opened) {
-				this.object.remove(mesh);
-				mesh = undefined;
+			let sprite = this.chests.get(key);
+			if (sprite !== undefined && sprite.opened !== chest.opened) {
+				this.object.remove(sprite.mesh);
+				sprite = undefined;
 			}
-			if (mesh === undefined) {
-				mesh = new Mesh(createSpriteGeometry(art.width, art.height), createSpriteMaterials(art.texture).material);
-				mesh.userData.opened = chest.opened;
+			if (sprite === undefined) {
+				const mesh = new Mesh(createSpriteGeometry(art.width, art.height), createSpriteMaterials(art.texture).material);
 				const { x, z } = this.worldOf(chest);
 				mesh.position.set(x, 0, z + 0.2);
-				this.chests.set(key, mesh);
+				sprite = { mesh, opened: chest.opened };
+				this.chests.set(key, sprite);
 				this.object.add(mesh);
 			}
-			mesh.visible = known(chest);
+			sprite.mesh.visible = known(chest);
 		}
 
 		// Hand the few real lights to the torches closest to the hero.
@@ -537,8 +539,7 @@ export class DungeonView {
 	update(deltaSec: number, elapsedSec: number, run: Run, heroX: number, heroZ: number) {
 		const ease = 1 - Math.exp(-GLIDE_RATE * deltaSec);
 		for (const sprite of this.mobs.values()) {
-			const { mesh, texture } = sprite;
-			const goal = mesh.userData.goal as { x: number; z: number };
+			const { mesh, goal, texture } = sprite;
 			mesh.position.x += (goal.x - mesh.position.x) * ease;
 			mesh.position.z += (goal.z - mesh.position.z) * ease;
 			if (texture === null) {
@@ -639,15 +640,20 @@ export class DungeonView {
 		this.torches = [];
 		this.level.traverse((child) => {
 			if (!(child instanceof Mesh)) return;
-			child.geometry.dispose();
-			(child.material as Material).dispose();
+			const geometry: unknown = child.geometry;
+			const material: unknown = child.material;
+			if (geometry instanceof BufferGeometry) geometry.dispose();
+			const materials: readonly unknown[] = Array.isArray(material) ? material : [material];
+			for (const entry of materials) {
+				if (entry instanceof Material) entry.dispose();
+			}
 		});
 		this.object.remove(this.level);
 		this.level = new Group();
 		this.object.add(this.level);
 	}
 
-	private createMob(mob: Mob, look: string): MobSprite {
+	private createMob(mob: Mob, look: string, goal: MobSprite["goal"]): MobSprite {
 		const { sprites, mobs } = this.art;
 		const art: StripArt = look === "chest" ? { ...sprites.chest, frames: 1 } : mobs[mob.kind];
 		let texture: Texture | null = null;
@@ -661,6 +667,7 @@ export class DungeonView {
 		);
 		return {
 			mesh,
+			goal,
 			texture,
 			frames: art.frames,
 			look,
@@ -674,7 +681,7 @@ export class DungeonView {
 	private discard(sprite: MobSprite) {
 		this.object.remove(sprite.mesh);
 		sprite.mesh.geometry.dispose();
-		(sprite.mesh.material as Material).dispose();
+		sprite.mesh.material.dispose();
 		sprite.texture?.dispose();
 	}
 }

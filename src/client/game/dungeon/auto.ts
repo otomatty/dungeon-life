@@ -17,7 +17,7 @@ export function autoModeFor(run: Run): AutoMode {
 	return enemiesInView(run).length > 0 ? "attack" : "explore";
 }
 
-const FACINGS = Object.keys(DIRECTIONS) as Facing[];
+const FACINGS: readonly Facing[] = ["up", "down", "left", "right"];
 
 /**
  * The first step of the shortest way from the hero to the nearest tile that is a goal, walking

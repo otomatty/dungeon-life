@@ -18,6 +18,12 @@ export function ramp(...colors: string[]): Ramp {
 	return colors.map(hex);
 }
 
+export function clampedAt<T>(items: readonly T[], index: number): T {
+	const value = items[Math.min(items.length - 1, Math.max(0, index))];
+	if (value === undefined) throw new Error(`色の配列に位置 ${index} の要素がありません。`);
+	return value;
+}
+
 /** Deterministic random numbers (mulberry32): the same seed always gives the same art. */
 export function random(seed: number): () => number {
 	let state = seed >>> 0;

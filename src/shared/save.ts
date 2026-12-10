@@ -52,19 +52,21 @@ function isOneOf<T extends string>(value: unknown, options: readonly T[]): value
  * Saves from version 1, which had no dungeon yet, are brought up to date.
  */
 export function parseSaveData(input: unknown): SaveData | null {
-	if (!isRecord(input) || (input.version !== SAVE_VERSION && input.version !== 1)) return null;
-	const { player, timeOfDay, playTimeSec } = input;
-	const { gold, bestFloor, clears } = input.version === 1 ? { gold: 0, bestFloor: 0, clears: 0 } : input;
+	if (!isRecord(input)) return null;
+	const { version, player, timeOfDay, playTimeSec } = input;
+	if (version !== SAVE_VERSION && version !== 1) return null;
+	const { gold, bestFloor, clears } = version === 1 ? { gold: 0, bestFloor: 0, clears: 0 } : input;
 	if (!isRecord(player)) return null;
-	if (!isNumberInRange(player.x, -MAX_COORDINATE, MAX_COORDINATE)) return null;
-	if (!isNumberInRange(player.z, -MAX_COORDINATE, MAX_COORDINATE)) return null;
-	if (!isOneOf(player.facing, FACINGS)) return null;
+	const { x, z, facing } = player;
+	if (!isNumberInRange(x, -MAX_COORDINATE, MAX_COORDINATE)) return null;
+	if (!isNumberInRange(z, -MAX_COORDINATE, MAX_COORDINATE)) return null;
+	if (!isOneOf(facing, FACINGS)) return null;
 	if (!isOneOf(timeOfDay, TIMES_OF_DAY)) return null;
 	if (!isNumberInRange(playTimeSec, 0, MAX_PLAY_TIME_SEC)) return null;
 	if (!isCount(gold) || !isCount(bestFloor) || !isCount(clears)) return null;
 	return {
 		version: SAVE_VERSION,
-		player: { x: player.x, z: player.z, facing: player.facing },
+		player: { x, z, facing },
 		timeOfDay,
 		playTimeSec,
 		gold,
