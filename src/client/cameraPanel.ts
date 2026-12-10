@@ -10,6 +10,7 @@ import {
 	type CameraSettings,
 	type Orientation,
 } from "./game/camera.ts";
+import { element } from "./ui.ts";
 
 // The version changes whenever the defaults change enough that old saved values should be dropped.
 const STORAGE_KEY = "dungeon-life:camera:v2";
@@ -30,12 +31,6 @@ export interface CameraHost {
 	setCamera(orientation: Orientation, settings: CameraSettings): void;
 }
 
-function element<T extends HTMLElement>(id: string): T {
-	const found = document.getElementById(id);
-	if (found === null) throw new Error(`Missing element #${id}`);
-	return found as T;
-}
-
 function button(label: string, onClick: () => void): HTMLButtonElement {
 	const node = document.createElement("button");
 	node.type = "button";
@@ -51,12 +46,11 @@ function loadStored(): Partial<Record<Orientation, CameraSettings>> {
 			window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(OLD_STORAGE_KEY) ?? "null",
 		);
 		if (typeof parsed !== "object" || parsed === null) return {};
-		const record = parsed as Record<string, unknown>;
 		const result: Partial<Record<Orientation, CameraSettings>> = {};
-		for (const orientation of ["landscape", "portrait"] as const) {
-			const settings = parseCamera(record[orientation]);
-			if (settings !== null) result[orientation] = settings;
-		}
+		const landscape = parseCamera("landscape" in parsed ? parsed.landscape : undefined);
+		const portrait = parseCamera("portrait" in parsed ? parsed.portrait : undefined);
+		if (landscape !== null) result.landscape = landscape;
+		if (portrait !== null) result.portrait = portrait;
 		return result;
 	} catch {
 		return {};
@@ -76,7 +70,7 @@ function store(settings: Partial<Record<Orientation, CameraSettings>>) {
  * as one line of text, so a setting that looks good can be copied and made the new default.
  */
 export class CameraPanel {
-	private readonly panel = element<HTMLElement>("camera-panel");
+	private readonly panel = element("camera-panel", HTMLElement);
 	private readonly sliders = new Map<CameraKey, { input: HTMLInputElement; value: HTMLOutputElement }>();
 	private readonly summary = document.createElement("p");
 	private readonly stored = loadStored();
@@ -90,7 +84,11 @@ export class CameraPanel {
 		const presets = document.createElement("div");
 		presets.className = "camera-presets";
 		for (const preset of CAMERA_PRESETS) {
-			presets.append(button(preset.label, () => this.apply(preset.settings[this.host.orientation])));
+			presets.append(
+				button(preset.label, () => {
+					this.apply(preset.settings[this.host.orientation]);
+				}),
+			);
 		}
 
 		const rows = document.createElement("div");
@@ -109,19 +107,27 @@ export class CameraPanel {
 		});
 		actions.append(
 			copy,
-			button("初期値に戻す", () => this.apply(DEFAULT_CAMERA[this.host.orientation])),
-			button("閉じる", () => this.toggle(false)),
+			button("初期値に戻す", () => {
+				this.apply(DEFAULT_CAMERA[this.host.orientation]);
+			}),
+			button("閉じる", () => {
+				this.toggle(false);
+			}),
 		);
 
 		this.panel.append(presets, rows, this.summary, actions);
 		// Keep taps and drags on the panel from also steering the player.
-		this.panel.addEventListener("pointerdown", (event) => event.stopPropagation());
+		this.panel.addEventListener("pointerdown", (event) => {
+			event.stopPropagation();
+		});
 
-		element<HTMLButtonElement>("camera-toggle").addEventListener("click", () =>
-			this.toggle(Boolean(this.panel.hidden)),
-		);
+		element("camera-toggle", HTMLButtonElement).addEventListener("click", () => {
+			this.toggle(Boolean(this.panel.hidden));
+		});
 		// Turning the phone switches to the other set of values.
-		window.addEventListener("resize", () => this.refresh());
+		window.addEventListener("resize", () => {
+			this.refresh();
+		});
 		this.refresh();
 	}
 

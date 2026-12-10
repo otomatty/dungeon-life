@@ -51,8 +51,12 @@ export class Input {
 				event.preventDefault();
 			}
 		});
-		window.addEventListener("keyup", (event) => this.held.delete(event.code));
-		window.addEventListener("blur", () => this.held.clear());
+		window.addEventListener("keyup", (event) => {
+			this.held.delete(event.code);
+		});
+		window.addEventListener("blur", () => {
+			this.held.clear();
+		});
 
 		const { pad, mainButton, secondButton } = elements;
 		pad.addEventListener("pointerdown", (event) => {

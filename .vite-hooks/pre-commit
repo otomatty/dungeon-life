@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+# リントと型チェックの前に Workers の型定義を更新する。
+cf workers types
+
+vp staged
+bun run typecheck:tsc
+bun run lint:comments --staged

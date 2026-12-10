@@ -33,20 +33,21 @@ function walk(from: { x: number; z: number }, dx: number, dz: number, steps: num
 	return spot;
 }
 
+/** Height at which a tile is left or entered through one of its sides (stairs only join north and south). */
+const edge = (tx: number, tz: number, dx: number, dz: number): number | null => {
+	const tile = TILES[tz]?.[tx];
+	if (tile === undefined) return null;
+	if (tile.ground !== "stairs") return tile.height;
+	if (dx !== 0) return null;
+	return dz < 0 ? tile.height + 1 : tile.height;
+};
+const open = (tx: number, tz: number) => {
+	const { x, z } = tileCenter(tx, tz);
+	return !isBlockedAt(x, z);
+};
+
 /** Every tile the hero can get to from the start, going from tile to tile on foot. */
 function reachableTiles(): Set<string> {
-	/** Height at which a tile is left or entered through one of its sides (stairs only join north and south). */
-	const edge = (tx: number, tz: number, dx: number, dz: number): number | null => {
-		const tile = TILES[tz]?.[tx];
-		if (tile === undefined) return null;
-		if (tile.ground !== "stairs") return tile.height;
-		if (dx !== 0) return null;
-		return dz < 0 ? tile.height + 1 : tile.height;
-	};
-	const open = (tx: number, tz: number) => {
-		const { x, z } = tileCenter(tx, tz);
-		return !isBlockedAt(x, z);
-	};
 	const start = { tx: Math.floor(PLAYER_START.x + MAP_WIDTH / 2), tz: Math.floor(PLAYER_START.z + MAP_DEPTH / 2) };
 	const seen = new Set([`${start.tx},${start.tz}`]);
 	const queue = [start];

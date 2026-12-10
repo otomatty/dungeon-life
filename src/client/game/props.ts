@@ -66,7 +66,9 @@ class SpriteBatch {
 		for (const [art, spots] of this.spots) {
 			const materials = materialsFor(art);
 			const mesh = new InstancedMesh(createSpriteGeometry(art.width, art.height), materials.material, spots.length);
-			spots.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+			spots.forEach((matrix, index) => {
+				mesh.setMatrixAt(index, matrix);
+			});
 			mesh.customDepthMaterial = materials.depthMaterial;
 			mesh.castShadow = true;
 			mesh.receiveShadow = true;

@@ -15,7 +15,13 @@ export function hex(value: string): Rgb {
 export type Ramp = readonly Rgb[];
 
 export function ramp(...colors: string[]): Ramp {
-	return colors.map(hex);
+	return colors.map((color) => hex(color));
+}
+
+export function clampedAt<T>(items: readonly T[], index: number): T {
+	const value = items[Math.min(items.length - 1, Math.max(0, index))];
+	if (value === undefined) throw new Error(`色の配列に位置 ${index} の要素がありません。`);
+	return value;
 }
 
 /** Deterministic random numbers (mulberry32): the same seed always gives the same art. */

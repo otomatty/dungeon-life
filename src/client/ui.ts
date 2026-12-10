@@ -64,10 +64,11 @@ export interface Target {
 	maxHp: number;
 }
 
-function element<T extends HTMLElement>(id: string): T {
+export function element<T extends HTMLElement>(id: string, kind: new () => T): T {
+	// oxlint-disable-next-line unicorn/prefer-query-selector -- ID を CSS セレクターとして解釈せず、そのまま検索する。
 	const found = document.getElementById(id);
-	if (found === null) throw new Error(`Missing element #${id}`);
-	return found as T;
+	if (!(found instanceof kind)) throw new Error(`要素 #${id} に ${kind.name} が必要です。`);
+	return found;
 }
 
 function create<K extends keyof HTMLElementTagNameMap>(tag: K, text = ""): HTMLElementTagNameMap[K] {
@@ -84,6 +85,10 @@ function icon(name: IconName): HTMLImageElement {
 	return image;
 }
 
+function isIconName(name: string | undefined): name is IconName {
+	return name === "gold" || name === "bag" || ITEM_KINDS.some((item) => item === name);
+}
+
 const percent = (value: number, max: number) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
 
 /** A bar with a number: finds its parts inside the element with the given id. */
@@ -93,7 +98,7 @@ class Gauge {
 	private readonly label: HTMLElement | null;
 
 	constructor(id: string) {
-		this.box = element(id);
+		this.box = element(id, HTMLElement);
 		this.fill = this.box.querySelector<HTMLElement>(".ui-gauge-fill");
 		this.label = this.box.querySelector<HTMLElement>("em");
 	}
@@ -105,50 +110,57 @@ class Gauge {
 	}
 }
 
+function setControlNote(box: HTMLElement, control: Control | null) {
+	box.hidden = control === null;
+	const [key, label] = [box.querySelector("kbd"), box.querySelector("span")];
+	if (key !== null) key.textContent = control?.key ?? "";
+	if (label !== null) label.textContent = control?.label ?? "";
+}
+
 /** The HTML layer drawn over the game canvas: status, map, bag, messages, talk and buttons. */
 export class Ui {
 	/** The phone controls: the direction pad, the large button and the small one. */
-	readonly pad = element<HTMLDivElement>("dpad");
-	readonly mainButton = element<HTMLButtonElement>("touch-action");
-	readonly secondButton = element<HTMLButtonElement>("touch-second");
-	readonly timeButton = element<HTMLButtonElement>("time-toggle");
+	readonly pad = element("dpad", HTMLDivElement);
+	readonly mainButton = element("touch-action", HTMLButtonElement);
+	readonly secondButton = element("touch-second", HTMLButtonElement);
+	readonly timeButton = element("time-toggle", HTMLButtonElement);
 	/** Called when the player uses something from the bag. */
 	onUseItem: ((item: ItemKind) => void) | null = null;
 
-	private readonly loading = element<HTMLDivElement>("loading");
-	private readonly placeIcon = element<HTMLElement>("place-icon");
-	private readonly placeFloor = element<HTMLElement>("place-floor");
-	private readonly placeName = element<HTMLElement>("place-name");
-	private readonly stats = element<HTMLElement>("stats");
-	private readonly level = element<HTMLElement>("stat-level");
-	private readonly turn = element<HTMLElement>("stat-turn");
-	private readonly gold = element<HTMLElement>("stat-gold");
-	private readonly purse = element<HTMLElement>("purse-gold");
-	private readonly chips = element<HTMLElement>("chips");
-	private readonly lightChip = element<HTMLElement>("chip-light");
+	private readonly loading = element("loading", HTMLDivElement);
+	private readonly placeIcon = element("place-icon", HTMLElement);
+	private readonly placeFloor = element("place-floor", HTMLElement);
+	private readonly placeName = element("place-name", HTMLElement);
+	private readonly stats = element("stats", HTMLElement);
+	private readonly level = element("stat-level", HTMLElement);
+	private readonly turn = element("stat-turn", HTMLElement);
+	private readonly gold = element("stat-gold", HTMLElement);
+	private readonly purse = element("purse-gold", HTMLElement);
+	private readonly chips = element("chips", HTMLElement);
+	private readonly lightChip = element("chip-light", HTMLElement);
 	private readonly xpGauge = new Gauge("gauge-xp");
 	private readonly hpGauge = new Gauge("gauge-hp");
 	private readonly foodGauge = new Gauge("gauge-food");
-	private readonly minimap = element<HTMLElement>("minimap");
-	private readonly mapCanvas = element<HTMLCanvasElement>("minimap-canvas");
-	private readonly target = element<HTMLDivElement>("target");
-	private readonly targetName = element<HTMLElement>("target-name");
-	private readonly targetHp = element<HTMLElement>("target-hp");
-	private readonly logBox = element<HTMLElement>("log");
-	private readonly hotbar = element<HTMLElement>("hotbar");
-	private readonly help = element<HTMLParagraphElement>("help");
-	private readonly mainPrompt = element<HTMLElement>("prompt-main");
-	private readonly secondPrompt = element<HTMLElement>("prompt-second");
+	private readonly minimap = element("minimap", HTMLElement);
+	private readonly mapCanvas = element("minimap-canvas", HTMLCanvasElement);
+	private readonly target = element("target", HTMLDivElement);
+	private readonly targetName = element("target-name", HTMLElement);
+	private readonly targetHp = element("target-hp", HTMLElement);
+	private readonly logBox = element("log", HTMLElement);
+	private readonly hotbar = element("hotbar", HTMLElement);
+	private readonly help = element("help", HTMLParagraphElement);
+	private readonly mainPrompt = element("prompt-main", HTMLElement);
+	private readonly secondPrompt = element("prompt-second", HTMLElement);
 	private controls = "";
-	private readonly floaters = element<HTMLDivElement>("floaters");
-	private readonly inventory = element<HTMLElement>("inventory");
-	private readonly inventoryName = element<HTMLElement>("inventory-name");
-	private readonly inventoryHint = element<HTMLElement>("inventory-hint");
-	private readonly inventoryUse = element<HTMLButtonElement>("inventory-use");
-	private readonly dialogue = element<HTMLDivElement>("dialogue");
-	private readonly speaker = element<HTMLDivElement>("dialogue-speaker");
-	private readonly text = element<HTMLParagraphElement>("dialogue-text");
-	private readonly toastBox = element<HTMLDivElement>("toast");
+	private readonly floaters = element("floaters", HTMLDivElement);
+	private readonly inventory = element("inventory", HTMLElement);
+	private readonly inventoryName = element("inventory-name", HTMLElement);
+	private readonly inventoryHint = element("inventory-hint", HTMLElement);
+	private readonly inventoryUse = element("inventory-use", HTMLButtonElement);
+	private readonly dialogue = element("dialogue", HTMLDivElement);
+	private readonly speaker = element("dialogue-speaker", HTMLDivElement);
+	private readonly text = element("dialogue-text", HTMLParagraphElement);
+	private readonly toastBox = element("toast", HTMLDivElement);
 
 	private readonly slots = new Map<ItemKind, HTMLButtonElement>();
 	private readonly rows = new Map<ItemKind, HTMLButtonElement>();
@@ -166,14 +178,18 @@ export class Ui {
 
 	constructor() {
 		this.buildBag();
-		element("inventory-close").addEventListener("click", () => this.toggleInventory(false));
+		element("inventory-close", HTMLButtonElement).addEventListener("click", () => {
+			this.toggleInventory(false);
+		});
 		this.inventoryUse.addEventListener("click", () => this.onUseItem?.(this.selected));
 		// Tapping the dialogue box advances it, the same as the action button.
 		this.dialogue.addEventListener("pointerdown", (event) => {
 			event.stopPropagation();
 			this.advanceDialogue();
 		});
-		window.addEventListener("keydown", (event) => this.onKey(event));
+		window.addEventListener("keydown", (event) => {
+			this.onKey(event);
+		});
 		this.setMode("town");
 	}
 
@@ -232,11 +248,11 @@ export class Ui {
 			const slot = this.slots.get(kind);
 			const count = slot?.querySelector("b");
 			if (slot !== undefined) slot.disabled = bag[kind] <= 0;
-			if (count != null) count.textContent = `${bag[kind]}`;
+			if (count !== null && count !== undefined) count.textContent = `${bag[kind]}`;
 			const row = this.rows.get(kind);
 			const rowCount = row?.querySelector("b");
 			row?.classList.toggle("is-empty", bag[kind] <= 0);
-			if (rowCount != null) rowCount.textContent = `×${bag[kind]}`;
+			if (rowCount !== null && rowCount !== undefined) rowCount.textContent = `×${bag[kind]}`;
 		}
 		this.select(this.selected);
 	}
@@ -373,7 +389,9 @@ export class Ui {
 		label.style.left = `${xPx}px`;
 		label.style.top = `${yPx}px`;
 		this.floaters.append(label);
-		window.setTimeout(() => label.remove(), FLOAT_MS);
+		window.setTimeout(() => {
+			label.remove();
+		}, FLOAT_MS);
 	}
 
 	get dialogueOpen(): boolean {
@@ -405,14 +423,8 @@ export class Ui {
 		this.mainButton.classList.toggle("is-running", main?.running === true);
 		this.secondButton.textContent = second?.label ?? "";
 		this.secondButton.hidden = second === null;
-		const note = (box: HTMLElement, control: Control | null) => {
-			box.hidden = control === null;
-			const [key, label] = [box.querySelector("kbd"), box.querySelector("span")];
-			if (key !== null) key.textContent = control?.key ?? "";
-			if (label !== null) label.textContent = control?.label ?? "";
-		};
-		note(this.mainPrompt, main);
-		note(this.secondPrompt, second);
+		setControlNote(this.mainPrompt, main);
+		setControlNote(this.secondPrompt, second);
 	}
 
 	setTimeLabel(label: string) {
@@ -423,7 +435,9 @@ export class Ui {
 		this.toastBox.textContent = message;
 		this.toastBox.classList.add("is-visible");
 		window.clearTimeout(this.toastTimer);
-		this.toastTimer = window.setTimeout(() => this.toastBox.classList.remove("is-visible"), TOAST_MS);
+		this.toastTimer = window.setTimeout(() => {
+			this.toastBox.classList.remove("is-visible");
+		}, TOAST_MS);
 	}
 
 	startDialogue(conversation: Conversation) {
@@ -463,7 +477,7 @@ export class Ui {
 
 	/** Builds the quick slots along the bottom and the rows of the bag window. */
 	private buildBag() {
-		const list = element("inventory-list");
+		const list = element("inventory-list", HTMLUListElement);
 		ITEM_KINDS.forEach((kind, index) => {
 			const { name, hint } = ITEMS[kind];
 			const slot = create("button");
@@ -478,7 +492,9 @@ export class Ui {
 			const row = create("button");
 			row.type = "button";
 			row.append(icon(kind), create("span", name), create("b"));
-			row.addEventListener("click", () => this.select(kind));
+			row.addEventListener("click", () => {
+				this.select(kind);
+			});
 			const item = create("li");
 			item.append(row);
 			list.append(item);
@@ -488,14 +504,19 @@ export class Ui {
 		this.bagButton.title = TEXT.bag;
 		this.bagButton.setAttribute("aria-label", TEXT.bag);
 		this.bagButton.append(create("kbd", "I"), icon("bag"));
-		this.bagButton.addEventListener("click", () => this.toggleInventory(!this.bagOpen));
+		this.bagButton.addEventListener("click", () => {
+			this.toggleInventory(!this.bagOpen);
+		});
 		this.hotbar.append(this.bagButton);
 	}
 
 	private fillIcons(root: ParentNode) {
 		if (this.icons === null) return;
-		for (const image of root.querySelectorAll<HTMLImageElement>("img[data-icon]")) {
-			const url = this.icons[image.dataset["icon"] as IconName];
+		for (const image of root.querySelectorAll("img[data-icon]")) {
+			if (!(image instanceof HTMLImageElement)) continue;
+			const name = image.dataset["icon"];
+			if (!isIconName(name)) continue;
+			const url = this.icons[name];
 			if (url !== undefined) image.src = url;
 		}
 	}

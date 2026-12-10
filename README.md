@@ -245,8 +245,8 @@ bun run import-kit <hd2d_roguelike_complete_kit> [hd2d_ui_and_dungeons_addon] [h
 | ビルド・検査・テスト | Vite+(Vite / Oxlint / Oxfmt / Vitest)  |
 | Cloudflare の操作    | cf CLI(`cloudflare.config.ts`)         |
 
-`cf` は Node.js 22.18 以上で動きます(Bun では動きません)。
-Bun は依存関係の管理とスクリプトの起動に使い、`cf` 自体は Node.js が実行します。
+`cf` の実行には `.node-version` に書かれた Node.js 24 を使います。
+依存関係の管理とスクリプトの起動には `package.json` の `packageManager` に書かれた Bun を使います。
 
 ## はじめかた
 
@@ -256,19 +256,38 @@ bun run db:local   # ローカルの D1 にテーブルを作る(初回と、mig
 bun run dev        # http://localhost:5173/
 ```
 
+### Claude Code のクラウド環境
+
+環境の設定画面で、Setup script に `scripts/cloud-setup.sh` の中身を貼り付けます。
+ネットワーク設定で「パッケージマネージャーを許可」を有効にします。
+
+スクリプトは Node.js 24 を用意し、`bun install --frozen-lockfile` で依存パッケージを入れます。
+スクリプトや許可ホストを変えたときと、保存された環境の期限が切れたときに、環境が作り直されます(期限は下の公式資料を参照)。
+
+`bun.lock` を変えたあとは、保存された `node_modules` が古いことがあるので、
+`bun install --frozen-lockfile` を実行します。
+
+出典: [Claude Code のクラウド環境(公式資料)](https://code.claude.com/docs/en/cloud-environments)
+
+### コミット前フックと CI
+
+`bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
+コミット前に Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行います。
+GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test`、`bun run build` を実行します。
+
 ## コマンド
 
-| コマンド                        | 内容                                     |
-| ------------------------------- | ---------------------------------------- |
-| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く) |
-| `bun run check`                 | 型チェック + 整形チェック + リント       |
-| `bun run test`                  | テスト(Workers ランタイム + ローカル D1) |
-| `bun run format`                | 整形                                     |
-| `bun run build`                 | 本番ビルド                               |
-| `bun run deploy`                | Cloudflare へデプロイ                    |
-| `bun run db:local`              | ローカル D1 にマイグレーションを適用     |
-| `bun run art`                   | 仮の絵の PNG をすべて描き直す            |
-| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                 |
+| コマンド                        | 内容                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                |
+| `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントの確認 |
+| `bun run test`                  | テスト(Workers ランタイム + ローカル D1)                                |
+| `bun run format`                | 整形                                                                    |
+| `bun run build`                 | 本番ビルド                                                              |
+| `bun run deploy`                | Cloudflare へデプロイ                                                   |
+| `bun run db:local`              | ローカル D1 にマイグレーションを適用                                    |
+| `bun run art`                   | 仮の絵の PNG をすべて描き直す                                           |
+| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                                                |
 
 試すときに便利なアドレスの指定(迷宮に入るときに効きます):
 
@@ -283,6 +302,13 @@ bun run dev        # http://localhost:5173/
 ## ディレクトリ構成
 
 ```
+.node-version        開発に使う Node.js の版
+CLAUDE.md            Claude Code 向けの手引き(AGENTS.md を読み込む)
+.claude/
+  settings.json      Claude Code の操作権限
+.github/workflows/ci.yml  GitHub Actions の検査・テスト・ビルド
+.vite-hooks/
+  pre-commit         コミット前フック
 src/
   client/            ブラウザで動くゲーム本体
     main.ts          起動処理
@@ -324,6 +350,8 @@ src/
 migrations/          D1 のテーブル定義
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
+  check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
+  cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
 test/                テスト
 ```

@@ -269,8 +269,10 @@ export class Run {
 		const critical = random() < 0.08;
 		const power = (8 + hero.level * 1.6) * (0.85 + random() * 0.3) * (critical ? 1.8 : 1);
 		const amount = Math.max(1, Math.round(power * (1 - def.armor)));
-		this.events.push({ type: "strike", by: "hero", towards: { tx: mob.tx, tz: mob.tz } });
-		this.events.push({ type: "damage", at: { tx: mob.tx, tz: mob.tz }, amount, onHero: false });
+		this.events.push(
+			{ type: "strike", by: "hero", towards: { tx: mob.tx, tz: mob.tz } },
+			{ type: "damage", at: { tx: mob.tx, tz: mob.tz }, amount, onHero: false },
+		);
 		if (critical) this.say("会心の一撃！");
 		mob.hp -= amount;
 		mob.awake = true;

@@ -1,6 +1,6 @@
 // Standing sprites: trees, plants, rocks and street furniture. Lit from the upper left.
 
-import { hash, hex, Img, noise, ramp, random, shade, type Ramp } from "./pixels.ts";
+import { clampedAt as at, hash, hex, Img, noise, ramp, random, shade, type Ramp } from "./pixels.ts";
 import { masonry, palettes, TERRACOTTA } from "./tiles.ts";
 
 const LEAF = ramp("#173a24", "#23552c", "#347336", "#4d9343", "#70b256", "#98cf6e");
@@ -12,8 +12,6 @@ const OUTLINE = hex("#141a17");
 const { COBBLE, TIMBER } = palettes;
 /** Boulders are a warmer grey than the cliffs, so moonlight does not turn them bright blue. */
 const BOULDER = ramp("#39383a", "#525052", "#6e6b69", "#8b8883", "#a9a59c");
-
-const at = <T>(items: readonly T[], index: number): T => items[Math.min(items.length - 1, Math.max(0, index))] as T;
 
 interface Ball {
 	x: number;

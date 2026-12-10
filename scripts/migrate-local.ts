@@ -19,8 +19,20 @@ function run(sql: string): unknown[][] {
 		encoding: "utf8",
 		shell: process.platform === "win32",
 	});
-	const [last] = (JSON.parse(output) as { results?: { rows?: unknown[][] } }[]).slice(-1);
-	return last?.results?.rows ?? [];
+	const parsed: unknown = JSON.parse(output);
+	if (!Array.isArray(parsed)) throw new Error("cf d1 raw の出力が配列ではありません。");
+	const last: unknown = parsed.at(-1);
+	if (last === undefined) return [];
+	if (typeof last !== "object" || last === null) throw new Error("cf d1 raw の結果がオブジェクトではありません。");
+	const results = "results" in last ? last.results : undefined;
+	if (results === undefined || results === null) return [];
+	if (typeof results !== "object") throw new Error("cf d1 raw の results がオブジェクトではありません。");
+	const rows = "rows" in results ? results.rows : undefined;
+	if (rows === undefined || rows === null) return [];
+	if (!Array.isArray(rows) || !rows.every((row: unknown) => Array.isArray(row))) {
+		throw new Error("cf d1 raw の rows が行の配列ではありません。");
+	}
+	return rows;
 }
 
 run(
@@ -30,7 +42,7 @@ run(
 const applied = new Set(run("SELECT name FROM d1_migrations").map((row) => String(row[0])));
 const pending = readdirSync(migrationsDir)
 	.filter((file) => file.endsWith(".sql") && !applied.has(file))
-	.sort();
+	.toSorted();
 
 for (const file of pending) {
 	run(readFileSync(path.join(migrationsDir, file), "utf8"));

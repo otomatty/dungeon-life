@@ -166,10 +166,16 @@ function buildMap(): Tile[][] {
 	) => {
 		for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) change(at(tx, tz), tx, tz);
 	};
-	const raise = (x0: number, z0: number, x1: number, z1: number, height: number) =>
-		each(x0, z0, x1, z1, (tile) => (tile.height = height));
-	const pave = (x0: number, z0: number, x1: number, z1: number, ground: Ground) =>
-		each(x0, z0, x1, z1, (tile) => (tile.ground = ground));
+	const raise = (x0: number, z0: number, x1: number, z1: number, height: number) => {
+		each(x0, z0, x1, z1, (tile) => {
+			tile.height = height;
+		});
+	};
+	const pave = (x0: number, z0: number, x1: number, z1: number, ground: Ground) => {
+		each(x0, z0, x1, z1, (tile) => {
+			tile.ground = ground;
+		});
+	};
 
 	// The terraces, lowest first.
 	raise(0, 0, 39, 21, 1);
@@ -238,10 +244,11 @@ function buildMap(): Tile[][] {
 		// Elsewhere plants are scattered by a fixed pattern, so the map is the same every time.
 		const roll = (tx * 73 + tz * 151 + tx * tz * 7) % 97;
 		if (roll < 6) tile.deco = "flower";
-		else if (keepClear(tx, tz)) return;
-		else if (roll < 9) tile.deco = "bush";
-		else if (roll < 11) tile.deco = "rock";
-		else if (roll < 13) tile.deco = roll === 11 ? "pine" : "tree";
+		else if (!keepClear(tx, tz)) {
+			if (roll < 9) tile.deco = "bush";
+			else if (roll < 11) tile.deco = "rock";
+			else if (roll < 13) tile.deco = roll === 11 ? "pine" : "tree";
+		}
 	});
 	// A hedge behind every house that does not stand against the cliff.
 	for (const house of HOUSES) {
@@ -288,9 +295,9 @@ export function tileCenter(tx: number, tz: number): { x: number; z: number } {
 }
 
 function buildBlockedGrid(): boolean[][] {
-	const walkableGround: readonly Ground[] = ["grass", "path", "stone", "bridge", "stairs"];
+	const walkableGround = new Set<Ground>(["grass", "path", "stone", "bridge", "stairs"]);
 	const blocked = TILES.map((row) =>
-		row.map((tile) => !walkableGround.includes(tile.ground) || (tile.deco !== null && tile.deco !== "flower")),
+		row.map((tile) => !walkableGround.has(tile.ground) || (tile.deco !== null && tile.deco !== "flower")),
 	);
 	const block = (tx: number, tz: number) => {
 		const row = blocked[tz];

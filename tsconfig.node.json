@@ -1,17 +1,8 @@
 {
+	"extends": "./tsconfig.base.json",
 	"compilerOptions": {
-		"target": "es2024",
 		"lib": ["es2024"],
-		"module": "preserve",
-		"moduleResolution": "bundler",
-		"types": ["node"],
-		"strict": true,
-		"noUncheckedIndexedAccess": true,
-		"noEmit": true,
-		"allowImportingTsExtensions": true,
-		"isolatedModules": true,
-		"verbatimModuleSyntax": true,
-		"skipLibCheck": true
+		"types": ["node"]
 	},
 	"include": ["scripts", "vite.config.ts", "vitest.config.ts"]
 }

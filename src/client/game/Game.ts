@@ -151,13 +151,23 @@ export class Game {
 		this.addNpcs();
 		this.addCampfire();
 		const entrance = tileCenter(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz);
-		this.interactables.push({ ...entrance, label: TEXT.enterDungeon, activate: () => this.enterDungeon() });
-		ui.onUseItem = (item) => this.useItem(item);
+		this.interactables.push({
+			...entrance,
+			label: TEXT.enterDungeon,
+			activate: () => {
+				this.enterDungeon();
+			},
+		});
+		ui.onUseItem = (item) => {
+			this.useItem(item);
+		};
 		ui.setPurse(this.gold);
 
 		this.post = createPostProcessing(this.renderer, this.scene, this.camera);
 		this.resize();
-		window.addEventListener("resize", () => this.resize());
+		window.addEventListener("resize", () => {
+			this.resize();
+		});
 		this.snapCamera();
 
 		ui.timeButton.addEventListener("click", () => {
@@ -321,8 +331,9 @@ export class Game {
 		}
 		// In town there is one thing to press, and both the large button and Space do it.
 		const action = second || main;
-		const control = (label: string | null) =>
+		const control = (label: string | null) => {
 			this.ui.setControls({ main: label === null ? null : { label, key: "Space" }, second: null });
+		};
 		if (this.ui.dialogueOpen) {
 			control(TEXT.next);
 			if (action) this.ui.advanceDialogue();

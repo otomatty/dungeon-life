@@ -86,8 +86,9 @@ function blocksFor(tile: Tile, tx: number, tz: number): readonly BlockKind[] {
 			return [...under(tile.height, true), `cliffTop${corner}`];
 		case "water":
 		case "bridge":
-			return [];
+			break;
 	}
+	return [];
 }
 
 interface TileBounds {
@@ -175,7 +176,9 @@ export function createTerrain(art: Art): Terrain {
 	});
 	if (steps.length > 0) {
 		const mesh = new InstancedMesh(cube, blockMaterials(ground.cobble[0][0], masonry[1][0]), steps.length);
-		steps.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+		steps.forEach((matrix, index) => {
+			mesh.setMatrixAt(index, matrix);
+		});
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
 		object.add(mesh);
@@ -184,7 +187,9 @@ export function createTerrain(art: Art): Terrain {
 	for (const [kind, matrices] of placements) {
 		if (matrices.length === 0) continue;
 		const mesh = new InstancedMesh(cube, materials.get(kind), matrices.length);
-		matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+		matrices.forEach((matrix, index) => {
+			mesh.setMatrixAt(index, matrix);
+		});
 		mesh.castShadow = true;
 		mesh.receiveShadow = true;
 		object.add(mesh);
@@ -207,7 +212,7 @@ export function createTerrain(art: Art): Terrain {
 	object.add(slab);
 
 	let waterTexture: Texture | null = null;
-	const river = boundsOf((ground) => ground === "water" || ground === "bridge");
+	const river = boundsOf((kind) => kind === "water" || kind === "bridge");
 	if (river !== null) {
 		const width = river.maxX - river.minX;
 		const depth = river.maxZ - river.minZ;
@@ -223,7 +228,7 @@ export function createTerrain(art: Art): Terrain {
 		object.add(water);
 	}
 
-	const bridge = boundsOf((ground) => ground === "bridge");
+	const bridge = boundsOf((kind) => kind === "bridge");
 	if (bridge !== null) object.add(createBridge(bridge, tiles.planks));
 
 	return {

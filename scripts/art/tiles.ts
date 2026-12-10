@@ -1,6 +1,6 @@
 // Ground, wall and roof textures. Every tile is 32 pixels per world unit and repeats seamlessly.
 
-import { hash, hex, Img, noise, ramp, random, shade, type Ramp, type Rgb } from "./pixels.ts";
+import { clampedAt as at, hash, hex, Img, noise, ramp, random, shade, type Ramp, type Rgb } from "./pixels.ts";
 
 export const TILE = 32;
 
@@ -14,8 +14,6 @@ const WATER = ramp("#1d4f7a", "#266594", "#317cae", "#4595c4", "#7fbfe0");
 export const SLATE = ramp("#1f2f40", "#2b4157", "#3a566f", "#4c6d8a", "#6687a4");
 export const TERRACOTTA = ramp("#63291d", "#7e3626", "#9a4631", "#b45b40", "#cb7853");
 const MORTAR = hex("#2f2c2a");
-
-const at = <T>(items: readonly T[], index: number): T => items[Math.min(items.length - 1, Math.max(0, index))] as T;
 
 export function grass(seed: number, flowers = 0): Img {
 	const img = new Img(TILE, TILE);

@@ -144,7 +144,7 @@ export function generateFloor(seed: number, floor: number): FloorPlan {
 	};
 
 	const firstRoom = rooms[0];
-	const lastRoom = rooms[rooms.length - 1];
+	const lastRoom = rooms.at(-1);
 	if (firstRoom === undefined || lastRoom === undefined) throw new Error("A floor needs at least one room");
 	// The hero starts in one corner room and the stairs are in the opposite one.
 	const flipped = !boss && random() < 0.5;
@@ -192,7 +192,7 @@ export function generateFloor(seed: number, floor: number): FloorPlan {
 		for (const offset of torchOffsets(room, boss)) {
 			const torch = { tx: room.tx + offset, tz: room.tz - 1 };
 			// A corridor may have been cut through the wall here; a torch needs solid wall behind it.
-			if (!open[key(torch)]) torches.push(torch);
+			if (open[key(torch)] !== true) torches.push(torch);
 		}
 	}
 

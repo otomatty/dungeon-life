@@ -9,6 +9,7 @@
 ## 使う道具
 
 - パッケージ管理は **Bun**(`bun add`、`bun install`、`bun run <script>`)。npm / pnpm / yarn は使わない。
+- Node.js の版は `.node-version`、Bun の版は `package.json` の `packageManager` で決める。
 - Cloudflare の操作は **cf CLI** と `cloudflare.config.ts`。Wrangler と `wrangler.jsonc` は追加しない。
   - コマンドは記憶に頼らず `cf cli search "<やりたいこと>"` で探し、`--help` と `--dry-run` で確かめる。
 - ビルド・整形・リント・テストは **Vite+**(`vp`)。ESLint や Prettier は追加しない。
@@ -16,11 +17,14 @@
 ## 変更したら必ず実行する
 
 ```sh
-bun run check   # 型チェック + 整形チェック + リント
+bun run check   # 型チェック + 整形チェック + リント + 無効化コメントの確認
 bun run test
 ```
 
 整形の指摘は `bun run format` で直す。
+
+コミット前フックは Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行う。
+`--no-verify` でフックを飛ばさない。CI は `bun run check` で同じ検査を全体に掛け、テストとビルドも実行する。
 
 ## ゲームの方向(決まっていること)
 
@@ -93,7 +97,7 @@ bun run test
 
 ## TypeScript の設定
 
-実行環境ごとに分かれている。新しいファイルは置き場所で自動的に振り分けられる。
+共通の設定は `tsconfig.base.json` にある。実行環境ごとの設定はこれを読み込み、新しいファイルは置き場所で振り分けられる。
 
 | ファイル               | 対象                               | 使える型           |
 | ---------------------- | ---------------------------------- | ------------------ |
@@ -102,3 +106,27 @@ bun run test
 | `tsconfig.node.json`   | `scripts`, 設定ファイル            | Node.js            |
 
 `src/shared` は両方から読まれるので、DOM にも Workers にも依存させない。
+
+Lint では `any` とその危険な使い方、非 null アサーション (`!`)、根拠のない `as`、`@ts-ignore`、
+待っていない Promise や Promise の誤用、`switch` の分岐漏れを禁止する。`@ts-expect-error` には説明を書く。
+外から来るデータは `unknown` で受けて検査する。
+
+## Lint のルール
+
+Oxlint のプラグインは `typescript`、`unicorn`、`oxc`、`import`、`promise`、`vitest` を使う。
+`correctness`、`suspicious`、`perf`、`pedantic` はエラーにし、警告が出たときも検査を失敗させる。
+`style` と `restriction` には、数値リテラルの制限や名前の長さ、キーの並びなど書き方の好みに関わる規則が多いので、種類ごとの有効化はしない。
+
+| 無効にしたルール                             | 理由                                                    |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `typescript/prefer-readonly-parameter-types` | three.js のオブジェクトなど、引数を更新する処理がある。 |
+| `eslint/max-lines`                           | ファイルの行数上限は別の issue で決める。               |
+| `eslint/max-lines-per-function`              | 関数の行数上限は別の issue で決める。                   |
+| `eslint/max-depth`                           | ネストの深さの上限は別の issue で決める。               |
+| `eslint/max-classes-per-file`                | ファイルごとのクラス数上限は別の issue で決める。       |
+| `import/max-dependencies`                    | ファイルごとの依存数上限は別の issue で決める。         |
+| `eslint/no-inline-comments`                  | 描画の数値などは同じ行に補足があると読みやすい。        |
+| `vitest/no-conditional-in-test`              | 地形の探索やテストデータの前提確認に分岐を使う。        |
+
+無効化が必要な行の直前に `// oxlint-disable-next-line <ルール名> -- <理由>` と書く。
+`bun run check` は、理由のない無効化、ファイルや範囲の無効化、使われていない無効化を検出する。

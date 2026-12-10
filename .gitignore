@@ -1,4 +1,5 @@
 node_modules/
+/.vite-hooks/_/
 dist/
 .cloudflare/
 .wrangler/
@@ -8,3 +9,4 @@ dist/
 !.env.example
 *.log
 .DS_Store
+.claude/settings.local.json

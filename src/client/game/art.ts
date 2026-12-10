@@ -268,12 +268,16 @@ async function tile(url: string): Promise<Texture> {
 
 /** Loads every entry of a record of promises, keeping the keys. */
 async function all<K extends string, V>(entries: Record<K, Promise<V>>): Promise<Record<K, V>> {
-	const keys = Object.keys(entries) as K[];
-	const values = await Promise.all(keys.map((key) => entries[key]));
-	return Object.fromEntries(keys.map((key, index) => [key, values[index]])) as Record<K, V>;
+	const pending: Promise<readonly [K, V]>[] = [];
+	for (const key in entries) {
+		if (Object.hasOwn(entries, key)) pending.push(entries[key].then((value) => [key, value]));
+	}
+	const resolved = Object.fromEntries<V>(await Promise.all(pending));
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 呼び出し元のオブジェクトリテラルの全キーをそのまま使うが、Object.fromEntries の型はキーを string に広げる。
+	return resolved as Record<K, V>;
 }
 
-async function dungeonTextures(floor: string, wall: string, dark: string): Promise<DungeonTextures> {
+function dungeonTextures(floor: string, wall: string, dark: string): Promise<DungeonTextures> {
 	return all({ floor: tile(floor), wall: tile(wall), dark: tile(dark) });
 }
 
