@@ -322,7 +322,7 @@ export class DungeonView {
 		this.clearLevel();
 		for (const sprite of this.mobs.values()) this.discard(sprite);
 		this.mobs.clear();
-		for (const { mesh } of this.chests.values()) this.object.remove(mesh);
+		for (const { mesh } of this.chests.values()) this.discardChest(mesh);
 		this.chests.clear();
 
 		const open = (tx: number, tz: number) => isOpen(plan, tx, tz);
@@ -484,7 +484,7 @@ export class DungeonView {
 			const art = chest.opened ? sprites.chestOpen : sprites.chest;
 			let sprite = this.chests.get(key);
 			if (sprite !== undefined && sprite.opened !== chest.opened) {
-				this.object.remove(sprite.mesh);
+				this.discardChest(sprite.mesh);
 				sprite = undefined;
 			}
 			if (sprite === undefined) {
@@ -676,6 +676,13 @@ export class DungeonView {
 			pose: FRAME.stand,
 			poseLeft: 0,
 		};
+	}
+
+	private discardChest(mesh: Mesh) {
+		this.object.remove(mesh);
+		mesh.geometry.dispose();
+		const { material } = mesh;
+		for (const entry of Array.isArray(material) ? material : [material]) entry.dispose();
 	}
 
 	private discard(sprite: MobSprite) {

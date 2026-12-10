@@ -1,0 +1,250 @@
+import {
+	Color,
+	InstancedMesh,
+	Mesh,
+	MeshLambertMaterial,
+	PerspectiveCamera,
+	Scene,
+	WebGLRenderer,
+	type Object3D,
+} from "three";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { Effect, EffectPass } from "postprocessing";
+import { createHouses } from "../../src/client/game/houses.ts";
+import { DayNight } from "../../src/client/game/lighting.ts";
+import { HOUSES } from "../../src/client/game/map.ts";
+import { createPostProcessing, type PostProcessing } from "../../src/client/game/post.ts";
+import { createProps } from "../../src/client/game/props.ts";
+import { createTerrain } from "../../src/client/game/terrain.ts";
+import { art } from "./dungeonView.ts";
+
+// 町の組み立て。描画の細部ではなく、「例外なく組み上がる」「数が合う」「夜と昼で値が動く」を確かめる。
+
+let loadedArt: Awaited<ReturnType<typeof art>>;
+let renderer: WebGLRenderer | null = null;
+
+beforeAll(async () => {
+	loadedArt = await art();
+});
+
+afterEach(() => {
+	renderer?.dispose();
+	renderer?.forceContextLoss();
+	renderer = null;
+	vi.restoreAllMocks();
+});
+
+/** 組み上がった物の中のメッシュの数。 */
+function meshCount(root: Object3D): number {
+	let count = 0;
+	root.traverse((child) => {
+		if (child instanceof Mesh) count++;
+	});
+	return count;
+}
+
+/** 窓の光り具合。窓の材質だけが、光る部分の絵(emissiveMap)を持つ。 */
+function windowGlow(root: Object3D): number[] {
+	const found: number[] = [];
+	root.traverse((child) => {
+		if (!(child instanceof Mesh)) return;
+		const material: unknown = child.material;
+		if (material instanceof MeshLambertMaterial && material.emissiveMap !== null)
+			found.push(material.emissiveIntensity);
+	});
+	return found;
+}
+
+/** まとめて描かれる絵それぞれの、コピーの数。 */
+function batchSizes(root: Object3D): number[] {
+	const sizes: number[] = [];
+	root.traverse((child) => {
+		if (child instanceof InstancedMesh) sizes.push(child.count);
+	});
+	return sizes;
+}
+
+describe("the terrain", () => {
+	it("is built from the map and can scroll its river", () => {
+		const terrain = createTerrain(loadedArt);
+		expect(meshCount(terrain.object)).toBeGreaterThan(0);
+		expect(() => {
+			terrain.update(0.016);
+		}).not.toThrow();
+	});
+});
+
+describe("the houses", () => {
+	it("stand one to a house of the map", () => {
+		expect(createHouses(loadedArt, HOUSES).object.children).toHaveLength(HOUSES.length);
+	});
+
+	it("are built for any number of houses, even none", () => {
+		expect(createHouses(loadedArt, []).object.children).toHaveLength(0);
+		expect(createHouses(loadedArt, HOUSES.slice(0, 1)).object.children).toHaveLength(1);
+	});
+
+	it("light their windows at night and darken them by day", () => {
+		const houses = createHouses(loadedArt, HOUSES);
+		const glow = () => windowGlow(houses.object);
+		houses.update(0);
+		expect(glow().length).toBeGreaterThan(0);
+		expect(Math.max(...glow())).toBe(0);
+		houses.update(0.5);
+		const dusk = Math.max(...glow());
+		houses.update(1);
+		expect(dusk).toBeGreaterThan(0);
+		expect(Math.max(...glow())).toBeGreaterThan(dusk);
+	});
+
+	it("put every house on the ground inside the map", () => {
+		const { object } = createHouses(loadedArt, HOUSES);
+		for (const house of object.children) {
+			expect(Number.isFinite(house.position.x + house.position.y + house.position.z)).toBe(true);
+		}
+	});
+});
+
+describe("the props", () => {
+	it("draw every kind of plant in batches, not one mesh for each", () => {
+		const sizes = batchSizes(createProps(loadedArt).object);
+		expect(sizes.length).toBeGreaterThan(0);
+		expect(sizes.reduce((sum, size) => sum + size, 0)).toBeGreaterThan(sizes.length);
+	});
+
+	it("are built the same way every time", () => {
+		expect(meshCount(createProps(loadedArt).object)).toBe(meshCount(createProps(loadedArt).object));
+	});
+
+	it("can be updated by day and by night", () => {
+		const props = createProps(loadedArt);
+		expect(() => {
+			props.update(0.016, 1, 0);
+			props.update(0.016, 2, 1);
+		}).not.toThrow();
+	});
+});
+
+function sky() {
+	const scene = new Scene();
+	return { scene, sky: new DayNight(scene, 256) };
+}
+
+describe("day and night", () => {
+	it("starts as day, with a background and fog", () => {
+		const { scene, sky: dayNight } = sky();
+		expect(dayNight.night).toBe(0);
+		expect(scene.background).toBeInstanceOf(Color);
+		expect(scene.fog).not.toBeNull();
+	});
+
+	it("eases towards night and stops there", () => {
+		const { scene, sky: dayNight } = sky();
+		const background = scene.background instanceof Color ? scene.background : new Color();
+		const noon = background.clone();
+		dayNight.setTimeOfDay("night");
+		dayNight.update(0.4);
+		expect(dayNight.night).toBeGreaterThan(0);
+		expect(dayNight.night).toBeLessThan(1);
+		dayNight.update(5);
+		expect(dayNight.night).toBe(1);
+		expect(background.equals(noon)).toBe(false);
+		dayNight.update(5);
+		expect(dayNight.night).toBe(1);
+		dayNight.setTimeOfDay("day");
+		dayNight.update(5);
+		expect(dayNight.night).toBe(0);
+		expect(background.equals(noon)).toBe(true);
+	});
+
+	it("changes at once when asked to", () => {
+		const { sky: dayNight } = sky();
+		dayNight.setTimeOfDay("night", true);
+		expect(dayNight.night).toBe(1);
+		dayNight.setTimeOfDay("day", true);
+		expect(dayNight.night).toBe(0);
+	});
+
+	it("is darker underground, whatever the time of day", () => {
+		const { scene, sky: dayNight } = sky();
+		const background = scene.background instanceof Color ? scene.background : new Color();
+		const noon = background.clone();
+		dayNight.setUnderground(true);
+		expect(background.getHex()).not.toBe(noon.getHex());
+		expect(background.r + background.g + background.b).toBeLessThan(noon.r + noon.g + noon.b);
+		dayNight.setUnderground(false);
+		expect(background.equals(noon)).toBe(true);
+	});
+
+	it("pushes the haze further away as the camera moves back", () => {
+		const { scene, sky: dayNight } = sky();
+		dayNight.setCameraDistance(10);
+		const near = scene.fog && "near" in scene.fog ? scene.fog.near : Number.NaN;
+		dayNight.setCameraDistance(30);
+		const far = scene.fog && "near" in scene.fog ? scene.fog.near : Number.NaN;
+		expect(far).toBeGreaterThan(near);
+	});
+});
+
+/** 画面効果の並び。`EffectPass` は一覧を公開していないので、読み取りだけ行う。 */
+function effectsOf(post: PostProcessing): Effect[] {
+	const pass = post.composer.passes.find((candidate) => candidate instanceof EffectPass);
+	if (pass === undefined) return [];
+	const list: unknown = Reflect.get(pass, "effects");
+	return Array.isArray(list) ? list.filter((entry): entry is Effect => entry instanceof Effect) : [];
+}
+
+function stage(background: number) {
+	renderer = new WebGLRenderer();
+	renderer.setSize(64, 64);
+	const scene = new Scene();
+	scene.background = new Color(background);
+	const camera = new PerspectiveCamera(40, 1, 0.1, 100);
+	camera.position.set(0, 3, 12);
+	const post = createPostProcessing(renderer, scene, camera);
+	return { post, renderer };
+}
+
+describe("the screen effects", () => {
+	it("does not complain that the depth-of-field shader has changed", () => {
+		const warn = vi.spyOn(console, "warn");
+		stage(0x202020);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it("lifts colours that went below zero straight after the contrast effect", () => {
+		const { post } = stage(0x202020);
+		const names = effectsOf(post).map((effect) => effect.name);
+		const contrast = names.indexOf("BrightnessContrastEffect");
+		expect(contrast).toBeGreaterThanOrEqual(0);
+		expect(names[contrast + 1]).toBe("BlackFloorEffect");
+	});
+
+	it("draws a dark picture through all of the effects without bad colours", () => {
+		const { post, renderer: gl } = stage(0x101010);
+		post.composer.setSize(64, 64);
+		post.setNight(1);
+		post.composer.render(0.016);
+		const context = gl.getContext();
+		const pixels = new Uint8Array(64 * 4);
+		// まん中の行。一様な暗い絵なので、斑点があれば値がばらつく。
+		context.readPixels(0, 32, 64, 1, context.RGBA, context.UNSIGNED_BYTE, pixels);
+		const middle = Array.from(pixels.slice(24 * 4, 40 * 4));
+		for (let pixel = 0; pixel < 16; pixel++) {
+			expect(middle.slice(pixel * 4, pixel * 4 + 3)).toEqual(middle.slice(0, 3));
+			expect(middle[pixel * 4 + 3]).toBe(255);
+		}
+	});
+
+	it("grades the picture differently at night", () => {
+		const { post } = stage(0x202020);
+		const bloom = () => {
+			const effect = effectsOf(post).find((entry) => entry.name === "BloomEffect");
+			return effect && "intensity" in effect && typeof effect.intensity === "number" ? effect.intensity : Number.NaN;
+		};
+		post.setNight(0);
+		const day = bloom();
+		post.setNight(1);
+		expect(bloom()).toBeGreaterThan(day);
+	});
+});

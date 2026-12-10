@@ -47,7 +47,7 @@ bun run test
 カバレッジは `bun run test:coverage` で測る。対象は `src/**/*.ts` で、ファイルは 2 つの区分に分かれる。
 three.js や DOM に依存する「描画と UI」は `scripts/check-coverage.ts` の一覧に書き、それ以外はすべて「計算」とする。
 新しいファイルは何もしなければ「計算」に入り、高い基準が掛かる。描画や DOM に依存するファイルを足したら、その一覧に足す。
-基準は下げず、テストを足したときに上げる。「描画と UI」は Workers のテストから読み込めないので、いまの基準は 0 である。
+基準は下げず、テストを足したときに上げる。「描画と UI」はブラウザのテスト(`test/browser/`)で測る。
 CI は `bun run test:coverage` を使う。
 
 整形の指摘は `bun run format` で直す。
