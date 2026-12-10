@@ -19,8 +19,12 @@ for (const file of files) {
 		if (match === null) continue;
 
 		const line = source.slice(0, comment.start).split(/\r\n|[\r\n\u2028\u2029]/u).length;
+		const [rules = ""] = comment.value.slice(match[0].length).split(/\s+--(?=\s|$)/u, 1);
 		if (match.groups?.["scope"] === undefined) {
 			console.error(`${file}:${line} ファイルや範囲の無効化は、理由付きの行ごとの無効化に直してください。`);
+			process.exitCode = 1;
+		} else if (!rules.split(",").some((rule) => rule.trim() !== "")) {
+			console.error(`${file}:${line} 無効化するルール名を書いてください。`);
 			process.exitCode = 1;
 		} else if (!reason.test(comment.value)) {
 			console.error(`${file}:${line} 無効化するルール名の後ろに「 -- 理由」を書いてください。`);

@@ -12,6 +12,7 @@ fi
 
 node_dir=/opt/node24
 
+# 取得・展開・依存のインストールの制限時間は合計 20 + 90 + 30 + 60 × 2 = 260 秒（強制終了までの猶予を除く）。
 install_node() (
 	archive="node-v${node_version}-linux-x64.tar.xz"
 	url="https://nodejs.org/dist/v${node_version}"
@@ -19,11 +20,11 @@ install_node() (
 	trap 'rm -rf -- "$download_dir"' EXIT
 	cd "$download_dir" || return 1
 
-	curl -fsSL --max-time 15 --retry 2 --retry-max-time 30 -o SHASUMS256.txt "$url/SHASUMS256.txt" &&
-		curl -fsSL --max-time 120 --retry 2 --retry-max-time 180 -o "$archive" "$url/$archive" &&
+	timeout --kill-after=2s 20s curl -fsSL --max-time 15 --retry 1 --retry-max-time 20 -o SHASUMS256.txt "$url/SHASUMS256.txt" &&
+		timeout --kill-after=2s 90s curl -fsSL --max-time 60 --retry 1 --retry-max-time 90 -o "$archive" "$url/$archive" &&
 		awk -v archive="$archive" '$2 == archive { print }' SHASUMS256.txt | sha256sum --check --status --strict &&
 		mkdir -p "$node_dir" &&
-		timeout --kill-after=2s 60s tar -xJf "$archive" --strip-components=1 -C "$node_dir"
+		timeout --kill-after=2s 30s tar -xJf "$archive" --strip-components=1 -C "$node_dir"
 )
 
 if node_version=$(cat .node-version 2>/dev/null) && [[ $node_version =~ ^24\.[0-9]+\.[0-9]+$ ]]; then
@@ -51,9 +52,9 @@ fi
 
 # 依存パッケージのインストールは各試行に時間の上限を設ける。
 # Git の作業コピーでは、依存のインストール時に prepare が Vite+ のフックを設定する。
-if ! timeout --kill-after=2s 75s bun install --frozen-lockfile; then
+if ! timeout --kill-after=2s 60s bun install --frozen-lockfile; then
 	log_failure 'bun install --frozen-lockfile に失敗しました。もう一度試します。'
-	if ! timeout --kill-after=2s 75s bun install --frozen-lockfile; then
+	if ! timeout --kill-after=2s 60s bun install --frozen-lockfile; then
 		log_failure '再試行でも依存パッケージを入れられませんでした。'
 	fi
 fi

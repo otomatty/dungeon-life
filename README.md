@@ -350,6 +350,7 @@ src/
 migrations/          D1 のテーブル定義
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
+  check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
 test/                テスト
