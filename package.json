@@ -14,9 +14,12 @@
 		"lint:comments": "bun scripts/check-lint-comments.ts",
 		"format": "vp fmt",
 		"test": "vp test",
+		"test:workers": "vp test --project workers",
+		"e2e": "playwright test",
+		"test:browser": "vp test --project browser --project touch",
 		"test:coverage": "vp test --coverage && bun scripts/check-coverage.ts",
 		"typecheck": "cf workers types && bun run typecheck:tsc",
-		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json"
+		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json && tsc -p tsconfig.e2e.json"
 	},
 	"dependencies": {
 		"hono": "^5.0.0",
@@ -26,10 +29,13 @@
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "^2.0.0-rc.0",
 		"@cloudflare/vitest-plugin": "^1.8.3",
+		"@playwright/test": "1.63.0",
 		"@types/node": "^26.6.11",
 		"@types/three": "^0.187.0",
+		"@vitest/browser-playwright": "5.0.5",
 		"@vitest/coverage-istanbul": "5.0.5",
 		"cf": "^1.0.0-rc.9",
+		"playwright": "1.63.0",
 		"sharp": "^0.35.6",
 		"typescript": "^7.0.2",
 		"vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",

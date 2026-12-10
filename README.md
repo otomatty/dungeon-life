@@ -256,6 +256,15 @@ bun run db:local   # ローカルの D1 にテーブルを作る(初回と、mig
 bun run dev        # http://localhost:5173/
 ```
 
+ブラウザのテストを手元で初めて動かすときは、先に Chromium を入れます(Playwright の版は `package.json` で固定してあります)。
+
+```sh
+bun x playwright install chromium
+```
+
+通しのテスト(`bun run e2e`)も同じ Chromium を使います。開発サーバーは Playwright が起動します(起動済みなら使い回します)。
+ソフトウェア描画で動かすので、実機の GPU でだけ出る不具合は見つけられません。実機の確認は [#38](https://github.com/otomatty/dungeon-life/issues/38) で行います。
+
 ### Claude Code のクラウド環境
 
 環境の設定画面で、Setup script に `scripts/cloud-setup.sh` の中身を貼り付けます。
@@ -273,7 +282,7 @@ bun run dev        # http://localhost:5173/
 
 `bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
 コミット前に Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行います。
-GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test:coverage`、`bun run build` を実行します。
+GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test:coverage`(ブラウザのテスト用に Chromium を入れてから)、`bun run build` を実行します。
 
 ## コマンド
 
@@ -281,7 +290,10 @@ GitHub Actions はプルリクエストと `main` への push で `bun run check
 | ------------------------------- | ----------------------------------------------------------------------- |
 | `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                |
 | `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントの確認 |
-| `bun run test`                  | テスト(Workers ランタイム + ローカル D1)                                |
+| `bun run test`                  | テスト(Workers ランタイム + ブラウザ)                                   |
+| `bun run test:workers`          | Workers ランタイムのテストだけ(`test/*.test.ts`)                        |
+| `bun run test:browser`          | ブラウザ(Chromium)のテストだけ(`test/browser/`)                         |
+| `bun run e2e`                   | 通しのテスト(実際のブラウザで町から迷宮まで遊ぶ。`e2e/`)                |
 | `bun run test:coverage`         | テストとカバレッジ。区分の基準を下回ると失敗する                        |
 | `bun run format`                | 整形                                                                    |
 | `bun run build`                 | 本番ビルド                                                              |
@@ -357,7 +369,10 @@ scripts/
   check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
-test/                テスト
+e2e/                 通しのテスト(Playwright)。共通の道具は game.ts、エラーを失敗にする fixtures.ts
+test/                テスト(Workers ランタイムで動く計算のテスト)
+  browser/           ブラウザ(Chromium)で動く画面の部品のテストと、その共通のヘルパー(page.ts)
+    touch/           指で触る端末(縦持ちのスマートフォン)として動かすテスト
 ```
 
 ## 仮の絵の描き方

@@ -4,5 +4,6 @@
 		"lib": ["es2024"],
 		"types": ["@cloudflare/vitest-plugin/types"]
 	},
-	"include": ["src/worker", "src/shared", "test", "cloudflare.config.ts", ".cloudflare/types"]
+	"include": ["src/worker", "src/shared", "test", "cloudflare.config.ts", ".cloudflare/types"],
+	"exclude": ["test/browser"]
 }

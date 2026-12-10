@@ -338,6 +338,7 @@ export class Game {
 		}
 		this.updateNpcs(deltaSec, !this.ui.dialogueOpen);
 
+		this.ui.setPlayerSpot(this.player.object.position.x, this.player.object.position.z);
 		this.ui.update(deltaSec);
 		this.dayNight.update(deltaSec);
 		this.terrain.update(deltaSec);

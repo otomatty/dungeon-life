@@ -21,13 +21,55 @@ bun run check   # 型チェック + 整形チェック + リント + 無効化�
 bun run test
 ```
 
+テストは 2 種類ある。どちらも `bun run test` で動く。
+
+| 置き場所                       | 動く場所                                                                          | 書くもの                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `test/*.test.ts`               | Workers ランタイム(プロジェクト `workers`)                                        | 描画と DOM に依存しない計算(段取り・迷宮・セーブ・API など)                  |
+| `test/browser/*.test.ts`       | Chromium(プロジェクト `browser`)                                                  | DOM に依存する画面の部品(`ui.ts`・`input.ts`・`cameraPanel.ts`・`screen.ts`) |
+| `test/browser/touch/*.test.ts` | Chromium を指で触る端末(縦持ちのスマートフォン)として動かす(プロジェクト `touch`) | 縦に持った端末だけで起きること(ページを回す、タッチ用の部品)                 |
+
+- 計算のテストは `test/` に書く。DOM や three.js を import したくなったら、ブラウザのテストに書く。
+- ブラウザのテストは `test/browser/page.ts` の `usePage()` を呼ぶと、テストごとに `index.html` の `<body>` と
+  `src/client/style.css` を本物と同じに作り直す。部品が `window` に登録したリスナーも、テストごとに外す。
+  画面に出ているもの(文字・`hidden`・クラス・押せるか)で確かめ、内部の変数はのぞかない。
+- 時間で進むもの(トースト、数字が浮く表示)は `vi.useFakeTimers()` で進め、`setTimeout` で待たない。
+- 動かすには `bun run test:browser`(ブラウザ側だけ)、`bun run test:workers`(Workers 側だけ)。
+  手元で初めて動かすときは `bun x playwright install chromium` でブラウザを入れる。
+- Playwright の版は `package.json` で厳密に固定している。版ごとに対応する Chromium が決まっていて、
+  版を上げたら CI や手元のブラウザも入れ直しになるため、上げるときは `bun x playwright install` をやり直す。
+- WebGL は GPU のない環境でも動くよう、`vitest.config.ts` でソフトウェア描画の起動引数を渡している。
+- 型は `test/browser` を DOM の型で検査する(`tsconfig.client.json`)。`test/` の残りは Workers の型。
+
+通しのテスト(#14)は `e2e/*.spec.ts` に置く。実際のブラウザ(Chromium、ソフトウェア描画)で開発サーバーを動かし、
+町から迷宮までを遊ぶ。設定は `playwright.config.ts`(`webServer` が `bun run db:local` と `bun run dev` を起動する)。
+動かすには `bun run e2e`。Vitest は `e2e/` を拾わず、Playwright は `test/` を拾わない。書き方の決まり:
+
+- 共通の道具は `e2e/game.ts`(ページを開く `openGame`、セーブで主人公を置く `makeSave`、画面から手数や位置を読む関数)、
+  `test` は `e2e/fixtures.ts` のものを使う。
+- 待つときは時間でなく画面の状態を待つ(`expect(...).toHaveText`、`expect.poll`)。ソフトウェア描画は遅い。
+- 迷宮に入るテストは、`?seed=` と `?floor=` で種と階を固定する。運に左右される筋書きは、種と階を選んで毎回同じにする。
+- コンソールに `console.error` や `pageerror` が出たら、fixture がテストを失敗にする。
+  無害と分かったものだけ、理由を書いて `KNOWN_HARMLESS` に足す。まとめて握りつぶさない。
+- 長い距離は歩かない。`openGame` の `save` で主人公を入口や住人の前に置く。`src/` に出しているのは、主人公の位置を
+  読むための `body` の `data-player-x` / `data-player-z` だけで、テスト専用の裏口は作らない。
+- 失敗したときは `test-results/` に画面の画像が残る。CI は失敗したときだけ `test-results/` と `playwright-report/` を成果物にする。
+- ソフトウェア描画では出ない不具合がある(実機の GPU でだけ黒くつぶれたことがある)。実機の確認は #38 で行う。
+- 画面は 640x360 と小さくしてある(`playwright.config.ts`)。ソフトウェア描画はコマ数が少なく、ゲームの時間は 1 コマで 0.05 秒しか進まないので、画面が大きいと待ちが何倍にも伸びる。
+- 迷宮の Space は、1 手のあとの待ち(数コマ)のあいだ捨てられる。`game.ts` の `waitOneTurn`・`returnToTown`・`descendStairs`・`useHotbarItem` を使い、「まだその状態なら押し直す」形にする。`page.keyboard.press("Space")` を直に書かない。
+- 待ち時間は、手元で通る時間の 4 倍かかっても通るようにする(CI は手元の約 3 倍遅い)。既定は `expect` 30 秒、テスト 180 秒。長い筋書きだけ個別に延ばす。
+- コマ数で待つ道具(`pressUntil` など)は、時間切れを「毎秒 1 コマでも足りる長さ」にする(CI の町は毎秒 1 コマ前後)。
+- 動きの記録(trace)は CI のやり直しのときだけ取る。すべてのテストで取ると時間が約 2 倍になる(手元で 2.7 分 → 5.4 分)ので既定にしない。
+  手元で失敗を調べるときは `bun run e2e -- --trace on` を付ける。
+- 「住民に段取りを教える → 働く → 売る → 建てる」は #72 のコードができたら足す。
+
 不具合を直すときは、先に再現するテストを書き、失敗することを確かめてから直す。
 多数の種を回すテストは `test/seeds.ts` の `forEachSeed` を使う。
 
 カバレッジは `bun run test:coverage` で測る。対象は `src/**/*.ts` で、ファイルは 2 つの区分に分かれる。
 three.js や DOM に依存する「描画と UI」は `scripts/check-coverage.ts` の一覧に書き、それ以外はすべて「計算」とする。
 新しいファイルは何もしなければ「計算」に入り、高い基準が掛かる。描画や DOM に依存するファイルを足したら、その一覧に足す。
-基準は下げず、テストを足したときに上げる。「描画と UI」は Workers のテストから読み込めないので、いまの基準は 0 である。
+基準は下げず、テストを足したときに上げる。「描画と UI」はブラウザのテスト(`test/browser/`)で測る。
 CI は `bun run test:coverage` を使う。
 
 整形の指摘は `bun run format` で直す。
@@ -108,11 +150,12 @@ CI は `bun run test:coverage` を使う。
 
 共通の設定は `tsconfig.base.json` にある。実行環境ごとの設定はこれを読み込み、新しいファイルは置き場所で振り分けられる。
 
-| ファイル               | 対象                               | 使える型           |
-| ---------------------- | ---------------------------------- | ------------------ |
-| `tsconfig.client.json` | `src/client`, `src/shared`         | DOM                |
-| `tsconfig.worker.json` | `src/worker`, `src/shared`, `test` | Workers ランタイム |
-| `tsconfig.node.json`   | `scripts`, 設定ファイル            | Node.js            |
+| ファイル               | 対象                                                      | 使える型           |
+| ---------------------- | --------------------------------------------------------- | ------------------ |
+| `tsconfig.client.json` | `src/client`, `src/shared`, `test/browser`                | DOM                |
+| `tsconfig.worker.json` | `src/worker`, `src/shared`, `test`(`test/browser` を除く) | Workers ランタイム |
+| `tsconfig.node.json`   | `scripts`, 設定ファイル                                   | Node.js            |
+| `tsconfig.e2e.json`    | `e2e`, `playwright.config.ts`                             | DOM + Node.js      |
 
 `src/shared` は両方から読まれるので、DOM にも Workers にも依存させない。
 

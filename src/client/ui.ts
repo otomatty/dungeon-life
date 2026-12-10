@@ -221,6 +221,14 @@ export class Ui {
 		this.setTarget(null);
 	}
 
+	/** Writes where the hero stands (world units) on the page, so end-to-end tests can read it. */
+	setPlayerSpot(x: number, z: number) {
+		const [spotX, spotZ] = [x.toFixed(2), z.toFixed(2)];
+		const { dataset } = document.body;
+		if (dataset["playerX"] !== spotX) dataset["playerX"] = spotX;
+		if (dataset["playerZ"] !== spotZ) dataset["playerZ"] = spotZ;
+	}
+
 	/** Gold kept in town. */
 	setPurse(gold: number) {
 		this.purse.textContent = `${gold.toLocaleString()} G`;

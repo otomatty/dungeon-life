@@ -11,3 +11,6 @@ coverage/
 *.log
 .DS_Store
 .claude/settings.local.json
+.vitest/
+test-results/
+playwright-report/
