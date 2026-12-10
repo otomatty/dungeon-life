@@ -273,7 +273,7 @@ bun run dev        # http://localhost:5173/
 
 `bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
 コミット前に Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行います。
-GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test`、`bun run build` を実行します。
+GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test:coverage`、`bun run build` を実行します。
 
 ## コマンド
 
@@ -282,6 +282,7 @@ GitHub Actions はプルリクエストと `main` への push で `bun run check
 | `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                |
 | `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントの確認 |
 | `bun run test`                  | テスト(Workers ランタイム + ローカル D1)                                |
+| `bun run test:coverage`         | テストとカバレッジ。区分の基準を下回ると失敗する                        |
 | `bun run format`                | 整形                                                                    |
 | `bun run build`                 | 本番ビルド                                                              |
 | `bun run deploy`                | Cloudflare へデプロイ                                                   |
@@ -350,6 +351,7 @@ src/
 migrations/          D1 のテーブル定義
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
+  check-coverage.ts       カバレッジを区分の基準と照らし、下回ったら失敗にする
   check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る

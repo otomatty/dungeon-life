@@ -1,6 +1,7 @@
 node_modules/
 /.vite-hooks/_/
 dist/
+coverage/
 .cloudflare/
 .wrangler/
 .dev.vars*

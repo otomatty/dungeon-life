@@ -21,10 +21,16 @@ bun run check   # 型チェック + 整形チェック + リント + 無効化�
 bun run test
 ```
 
+カバレッジは `bun run test:coverage` で測る。対象は `src/**/*.ts` で、ファイルは 2 つの区分に分かれる。
+three.js や DOM に依存する「描画と UI」は `scripts/check-coverage.ts` の一覧に書き、それ以外はすべて「計算」とする。
+新しいファイルは何もしなければ「計算」に入り、高い基準が掛かる。描画や DOM に依存するファイルを足したら、その一覧に足す。
+基準は下げず、テストを足したときに上げる。「描画と UI」は Workers のテストから読み込めないので、いまの基準は 0 である。
+CI は `bun run test:coverage` を使う。
+
 整形の指摘は `bun run format` で直す。
 
 コミット前フックは Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行う。
-`--no-verify` でフックを飛ばさない。CI は `bun run check` で同じ検査を全体に掛け、テストとビルドも実行する。
+`--no-verify` でフックを飛ばさない。CI は `bun run check` で同じ検査を全体に掛け、`bun run test:coverage` とビルドも実行する。
 
 ## ゲームの方向(決まっていること)
 

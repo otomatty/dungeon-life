@@ -1,4 +1,4 @@
-# カバレッジ (#12)、通しのテスト (#14)、自動プレイ (#15)、JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
+# 通しのテスト (#14)、自動プレイ (#15)、JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
 # 失敗時の成果物は、それを生成する手順を追加する各 issue で足す。
 name: CI
 
@@ -38,5 +38,5 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - run: bun run test
+      - run: bun run test:coverage
       - run: bun run build
