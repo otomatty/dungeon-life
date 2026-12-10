@@ -1,5 +1,5 @@
 import { Group, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
-import { SAVE_VERSION, type Facing, type SaveData } from "../../shared/save.ts";
+import { SAVE_VERSION, type SaveData } from "../../shared/save.ts";
 import type { SaveClient } from "../save/SaveClient.ts";
 import { screenSize } from "../screen.ts";
 import type { Ui } from "../ui.ts";
@@ -9,13 +9,15 @@ import { Actor } from "./Actor.ts";
 import type { Art } from "./art.ts";
 import { cameraOffset, DEFAULT_CAMERA, DUNGEON_CAMERA, type CameraSettings, type Orientation } from "./camera.ts";
 import { CONVERSATIONS, TEXT } from "./content.ts";
-import { autoModeFor, nextAutoStep, type AutoMode } from "./dungeon/auto.ts";
+import { AutoPlay, autoModeFor, type AutoStopReason } from "./dungeon/auto.ts";
 import { BIOMES, DUNGEON, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
 import { DungeonView } from "./dungeon/DungeonView.ts";
 import { Run } from "./dungeon/run.ts";
+import { DungeonStepInput } from "./dungeon/stepInput.ts";
 import type { Input } from "./input.ts";
 import { DayNight } from "./lighting.ts";
 import {
+	bumpsIntoResident,
 	CAMPFIRE,
 	canStandAt,
 	DUNGEON_ENTRANCE,
@@ -38,13 +40,7 @@ const PLAYER_RADIUS = 0.28;
 const INTERACT_DISTANCE = 1.5;
 const MAX_FRAME_SECONDS = 0.05;
 const CAMERA_FOLLOW_RATE = 6;
-/** Holding a direction in a dungeon starts to repeat the step after this long, as a held key does when typing. */
-const HOLD_DELAY_SECONDS = 0.35;
-/** Acting by themselves, the hero stops when their health drops below this share of the full amount. */
-const AUTO_STOP_HP = 0.3;
 const FOCUS_HEIGHT = 0.5;
-/** The hero cannot come closer than this to one of the townspeople. */
-const NPC_BODY_DISTANCE = 0.6;
 /** How far north of the hero (away from the camera) the town is still perfectly sharp, in tiles. */
 const FOCUS_LEAD = 2;
 /** How much of the diorama's side wall (below the ground) and of the empty space beside it may be shown. */
@@ -85,12 +81,8 @@ export class Game {
 	/** The expedition in progress, or null while in town. */
 	private run: Run | null = null;
 	private turnCooldown = 0;
-	/** What the hero is doing by themselves, turn after turn, since the large button was pressed. */
-	private auto: AutoMode | null = null;
-	/** The step asked for by the latest press in a dungeon, waiting for the hero to be ready. */
-	private pendingStep: Facing | null = null;
-	/** How long a direction has been held down in a dungeon. */
-	private holdSeconds = 0;
+	private readonly auto = new AutoPlay();
+	private readonly stepInput = new DungeonStepInput();
 	/** The monster whose name and health are shown, by id. */
 	private targetId: number | null = null;
 	/** Where the hero stood in town before going underground. */
@@ -369,15 +361,6 @@ export class Game {
 		}
 	}
 
-	/** True when a step would walk the hero into one of the townspeople. Stepping away from them is always allowed. */
-	private bumpsIntoSomeone(fromX: number, fromZ: number, toX: number, toZ: number): boolean {
-		return this.npcs.some(({ actor }) => {
-			const { x, z } = actor.object.position;
-			const after = Math.hypot(x - toX, z - toZ);
-			return after < NPC_BODY_DISTANCE && after < Math.hypot(x - fromX, z - fromZ);
-		});
-	}
-
 	/** Puts the hero on the ground of the town at a point: the village is built on terraces. */
 	private standInTown(x: number, z: number) {
 		this.player.setPosition(x, z, heightAt(x, z));
@@ -390,7 +373,8 @@ export class Game {
 			const position = this.player.object.position;
 			const distance = PLAYER_SPEED * deltaSec;
 			const next = moveWithCollision(position.x, position.z, move.x * distance, move.z * distance, PLAYER_RADIUS);
-			if (!this.bumpsIntoSomeone(position.x, position.z, next.x, next.z)) this.standInTown(next.x, next.z);
+			const blocked = this.npcs.some(({ actor }) => bumpsIntoResident(position, next, actor.object.position));
+			if (!blocked) this.standInTown(next.x, next.z);
 			this.player.facing = facingTowards(move.x, move.z);
 		}
 		this.player.update(deltaSec, moving);
@@ -427,9 +411,8 @@ export class Game {
 		this.dungeon.build(run, look ?? null);
 		this.targetId = null;
 		// A new floor is a new situation: the player decides again.
-		this.auto = null;
-		this.pendingStep = null;
-		this.holdSeconds = 0;
+		this.auto.enterFloor();
+		this.stepInput.reset();
 		const { x, z } = this.dungeon.worldOf(run.hero);
 		this.player.setPosition(x, z);
 		this.player.facing = run.hero.facing;
@@ -492,25 +475,14 @@ export class Game {
 		const spot = run.spot;
 		// The large button offers to fight while a monster is in view and to explore otherwise.
 		const mode = autoModeFor(run);
-		if (main) this.auto = this.auto === null ? mode : null;
-		// Steering by hand, or the small button, takes over at once.
-		if (action || this.input.steering) this.auto = null;
-
-		// One press is one step. A press made while the hero is still moving is kept for the next turn.
-		// Holding a direction repeats the step only after a moment, like a held key when typing.
-		const held = this.input.getMove();
-		const holding = Math.hypot(held.x, held.z) > 0.5;
-		if (pressed !== null) {
-			this.pendingStep = facingTowards(pressed.x, pressed.z);
-			this.holdSeconds = 0;
-		}
-		this.holdSeconds = holding ? this.holdSeconds + deltaSec : 0;
-		if (holding && this.holdSeconds >= HOLD_DELAY_SECONDS) this.pendingStep ??= facingTowards(held.x, held.z);
+		this.auto.updateControls(mode, main, action || this.input.steering);
+		const active = this.auto.mode;
+		this.stepInput.update(deltaSec, pressed, this.input.getMove());
 		this.ui.setControls({
 			main: {
-				label: this.auto === null ? TEXT.auto[mode] : TEXT.autoRunning[this.auto],
+				label: active === null ? TEXT.auto[mode] : TEXT.autoRunning[active],
 				key: "F",
-				running: this.auto !== null,
+				running: active !== null,
 				...(mode === "attack" ? { look: "attack" as const } : {}),
 			},
 			second: {
@@ -521,20 +493,19 @@ export class Game {
 		});
 		if (distance <= reach && this.turnCooldown <= 0) {
 			const hpBefore = run.hero.hp;
+			const step = this.stepInput.consumeStep(action);
 			let acted = false;
 			if (action) {
 				acted = spot === null ? (run.wait(), true) : run.interact();
-				this.pendingStep = null;
-			} else if (this.pendingStep !== null) {
-				acted = run.step(this.pendingStep);
-				this.pendingStep = null;
-			} else if (this.auto !== null) {
-				acted = this.autoTurn(run, this.auto, mode);
+			} else if (step === null) {
+				const result = this.auto.takeTurn(run, mode);
+				acted = result.acted;
+				this.showAutoStop(result.reason, run);
+			} else {
+				acted = run.step(step);
 			}
 			if (acted) {
-				// By themselves the hero fights on only while it is going well.
-				const low = run.hero.maxHp * AUTO_STOP_HP;
-				if (this.auto !== null && hpBefore >= low && run.hero.hp < low) this.stopAuto(TEXT.autoLowHp, run);
+				this.showAutoStop(this.auto.checkHealth(hpBefore, run.hero.hp, run.hero.maxHp), run);
 				this.afterTurn(run);
 				this.turnCooldown = TURN_SECONDS;
 			}
@@ -543,25 +514,10 @@ export class Game {
 		this.showTarget(run);
 	}
 
-	/**
-	 * One turn of the hero acting by themselves. They stop when the situation changes (a monster
-	 * comes into view while exploring, or the last one in view falls) and when nothing is left to do.
-	 * Returns whether a turn was taken.
-	 */
-	private autoTurn(run: Run, auto: AutoMode, mode: AutoMode): boolean {
-		if (auto !== mode) {
-			this.stopAuto(mode === "attack" ? TEXT.autoEnemy : null, run);
-			return false;
-		}
-		const facing = nextAutoStep(run, auto);
-		if (facing !== null && run.step(facing)) return true;
-		this.stopAuto(auto === "explore" && facing === null ? TEXT.autoExplored : null, run);
-		return false;
-	}
-
-	private stopAuto(note: string | null, run: Run) {
-		this.auto = null;
-		if (note !== null) this.ui.log(note, run.turn);
+	private showAutoStop(reason: AutoStopReason | null, run: Run) {
+		if (reason === "enemy") this.ui.log(TEXT.autoEnemy, run.turn);
+		else if (reason === "explored") this.ui.log(TEXT.autoExplored, run.turn);
+		else if (reason === "lowHp") this.ui.log(TEXT.autoLowHp, run.turn);
 	}
 
 	/** Keeps the target's name and health above its head, for as long as it lives and is in sight. */

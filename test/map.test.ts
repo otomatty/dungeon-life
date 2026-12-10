@@ -3,6 +3,7 @@ import { CONVERSATIONS } from "../src/client/game/content.ts";
 import { createRandom } from "../src/client/game/random.ts";
 import { Wanderer } from "../src/client/game/wander.ts";
 import {
+	bumpsIntoResident,
 	CAMPFIRE,
 	canStandAt,
 	DUNGEON_ENTRANCE,
@@ -179,7 +180,37 @@ describe("collision", () => {
 	});
 });
 
+describe("collision with a townsperson", () => {
+	const resident = { x: 0, z: 0 };
+	const close = { x: 0, z: 0.4 };
+	const far = { x: 0, z: 0.8 };
+
+	it("blocks approaching within the resident's space, even from inside it", () => {
+		expect(bumpsIntoResident(far, close, resident)).toBe(true);
+		expect(bumpsIntoResident(close, { x: 0, z: 0.2 }, resident)).toBe(true);
+	});
+
+	it("allows approaching to the boundary, holding the same distance, or moving away", () => {
+		expect(bumpsIntoResident(far, { x: 0, z: 0.6 }, resident)).toBe(false);
+		expect(bumpsIntoResident(close, { x: 0.4, z: 0 }, resident)).toBe(false);
+		expect(bumpsIntoResident(close, { x: 0, z: 0.5 }, resident)).toBe(false);
+	});
+});
+
 describe("height", () => {
+	it("returns zero height for coordinates outside the map", () => {
+		for (const [tx, tz] of [
+			[-1, 4],
+			[MAP_WIDTH, 4],
+			[20, -1],
+			[20, MAP_DEPTH],
+		] as const) {
+			const { x, z } = tileCenter(tx, tz);
+			expect(groundHeight(tx, tz)).toBe(0);
+			expect(heightAt(x, z)).toBe(0);
+		}
+	});
+
 	it("climbs evenly up a flight of stairs", () => {
 		const { x } = tileCenter(19, 21);
 		const south = tileCenter(19, 21).z + 0.5;
@@ -193,6 +224,14 @@ describe("height", () => {
 		expect(heightAt(end.x, end.z)).toBe(3);
 		// The street runs along row 6 and 7; the houses stop the hero there.
 		expect(end.z).toBeLessThan(tileCenter(20, 7).z + 0.5);
+	});
+
+	it("takes the hero back down the stairs to the meadow", () => {
+		const street = walk(PLAYER_START, 0, -0.08, 400);
+		const end = walk(street, 0, 0.08, 400);
+		expect(heightAt(street.x, street.z)).toBe(3);
+		expect(heightAt(end.x, end.z)).toBe(0);
+		expect(end.z).toBeGreaterThan(PLAYER_START.z);
 	});
 
 	it("stops the hero at the foot of a terrace wall", () => {
@@ -213,6 +252,27 @@ describe("height", () => {
 });
 
 describe("townspeople who stroll about", () => {
+	it("rests for a second before retrying when all candidate destinations are blocked", () => {
+		const home = tileCenter(8, 24);
+		const river = tileCenter(8, 22);
+		expect(canStandAt(home.x, home.z, RADIUS)).toBe(true);
+		expect(canStandAt(river.x, river.z, RADIUS)).toBe(false);
+		let draws = 0;
+		const walker = new Wanderer(home, 2, () => {
+			draws++;
+			return draws === 1 || draws % 2 === 0 ? 0.5 : 0;
+		});
+
+		walker.update(2, null);
+		expect(draws).toBe(13);
+		walker.update(0.75, null);
+		expect(draws).toBe(13);
+		walker.update(0.25, null);
+		expect(draws).toBe(25);
+		expect(walker.moving).toBe(false);
+		expect({ x: walker.x, z: walker.z }).toEqual(home);
+	});
+
 	it("stay near home, on ground they can stand on, and never change terrace without stairs", () => {
 		for (const npc of NPCS.filter((candidate) => candidate.wander > 0)) {
 			const home = tileCenter(npc.tx, npc.tz);

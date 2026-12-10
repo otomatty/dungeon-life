@@ -50,6 +50,13 @@ describe("camera settings", () => {
 		expect(text).toContain("横画面");
 		for (const key of CAMERA_KEYS) expect(text).toContain(String(DEFAULT_CAMERA.landscape[key]));
 	});
+
+	it("labels the portrait settings with their screen orientation", () => {
+		const settings = DEFAULT_CAMERA.portrait;
+		const text = describeCamera(settings, "portrait");
+		expect(text).toMatch(/^縦画面/u);
+		for (const key of CAMERA_KEYS) expect(text).toContain(String(settings[key]));
+	});
 });
 
 describe("a phone held upright", () => {

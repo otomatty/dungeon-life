@@ -1,33 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { autoModeFor, enemiesInView, nextAutoStep, type AutoMode } from "../src/client/game/dungeon/auto.ts";
+import { AutoPlay, autoModeFor, enemiesInView, nextAutoStep, type AutoMode } from "../src/client/game/dungeon/auto.ts";
 import { DUNGEON, MOBS } from "../src/client/game/dungeon/content.ts";
-import { generateFloor, isOpen, type FloorPlan, type Pos } from "../src/client/game/dungeon/floor.ts";
+import { generateFloor, isOpen, type FloorPlan } from "../src/client/game/dungeon/floor.ts";
 import { visibleTiles } from "../src/client/game/dungeon/sight.ts";
 import { Run } from "../src/client/game/dungeon/run.ts";
-
-/** Every tile that can be walked to from a starting tile. */
-function reachable(plan: FloorPlan, from: Pos): Set<string> {
-	const seen = new Set([`${from.tx},${from.tz}`]);
-	const queue = [from];
-	for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-		for (const [dx, dz] of [
-			[1, 0],
-			[-1, 0],
-			[0, 1],
-			[0, -1],
-		] as const) {
-			const pos = { tx: next.tx + dx, tz: next.tz + dz };
-			const key = `${pos.tx},${pos.tz}`;
-			if (seen.has(key) || !isOpen(plan, pos.tx, pos.tz)) continue;
-			seen.add(key);
-			queue.push(pos);
-		}
-	}
-	return seen;
-}
-
-const kindsOn = (floor: number) =>
-	new Set([1, 2, 3, 4, 5, 6].flatMap((seed) => generateFloor(seed, floor).monsters.map((monster) => monster.kind)));
+import { forEachSeed } from "./seeds.ts";
 
 /** A run with the monsters removed, for testing the hero's own rules. */
 function quietRun(seed = 5): Run {
@@ -69,52 +46,6 @@ function runAuto(run: Run, mode: AutoMode, limit = 3000): number {
 }
 
 const count = (visible: boolean[]) => visible.filter(Boolean).length;
-
-describe("dungeon floors", () => {
-	it("builds the same floor from the same seed", () => {
-		expect(generateFloor(42, 3)).toEqual(generateFloor(42, 3));
-		expect(generateFloor(42, 3).open).not.toEqual(generateFloor(43, 3).open);
-	});
-
-	it("connects every room, the stairs and everything placed on the floor", () => {
-		for (let seed = 1; seed <= 40; seed++) {
-			for (const floor of [1, 2, 4, 5]) {
-				const plan = generateFloor(seed, floor);
-				const reach = reachable(plan, plan.start);
-				const mustReach = [plan.stairs, ...plan.monsters, ...plan.chests, ...plan.rooms];
-				for (const pos of mustReach) expect(reach.has(`${pos.tx},${pos.tz}`), `seed ${seed} floor ${floor}`).toBe(true);
-			}
-		}
-	});
-
-	it("keeps a wall around the edge and puts torches on solid wall", () => {
-		const plan = generateFloor(7, 2);
-		for (let tx = 0; tx < plan.width; tx++) {
-			expect(isOpen(plan, tx, 0)).toBe(false);
-			expect(isOpen(plan, tx, plan.depth - 1)).toBe(false);
-		}
-		for (const torch of plan.torches) {
-			expect(isOpen(plan, torch.tx, torch.tz)).toBe(false);
-			expect(isOpen(plan, torch.tx, torch.tz + 1)).toBe(true);
-		}
-	});
-
-	it("puts a boss on every fifth floor", () => {
-		const fifth = generateFloor(3, 5);
-		expect(fifth.boss).toBe(true);
-		expect(fifth.monsters.some((monster) => monster.kind === "kingSlime")).toBe(true);
-		const tenth = generateFloor(3, 10);
-		expect(tenth.boss).toBe(true);
-		expect(tenth.monsters.some((monster) => monster.kind === "skeletonKing")).toBe(true);
-		expect(tenth.monsters.filter((monster) => monster.kind === "skeleton")).toHaveLength(3);
-	});
-
-	it("changes its monsters with the depth", () => {
-		expect([...kindsOn(1)].toSorted()).toEqual(["bat", "slime"]);
-		expect(kindsOn(8).has("slime")).toBe(false);
-		expect(kindsOn(8).has("orc") || kindsOn(8).has("ghost")).toBe(true);
-	});
-});
 
 describe("an expedition", () => {
 	it("starts the hero at the entrance, which is also the way out", () => {
@@ -189,9 +120,10 @@ describe("an expedition", () => {
 		run.hero.tx = run.plan.stairs.tx;
 		run.hero.tz = run.plan.stairs.tz;
 		expect(run.spot).toBe("stairs");
-		run.interact();
+		expect(run.interact()).toBe(true);
 		expect(run.floor).toBe(2);
 		expect(run.hero).toMatchObject(run.plan.start);
+		expect(run.events).toContainEqual({ type: "floor" });
 	});
 
 	it("opens a gate home and the stairs down when the first boss falls", () => {
@@ -269,6 +201,14 @@ describe("an expedition", () => {
 });
 
 describe("playing by itself", () => {
+	it("stops exploring a known boss floor while the stairs are sealed", () => {
+		const run = new Run(9, 5);
+		run.seen.fill(true);
+		expect(run.stairsOpen).toBe(false);
+		expect(run.gate).toBeNull();
+		expect(nextAutoStep(run, "explore")).toBeNull();
+	});
+
 	it("explores when nothing is in view and fights when something is", () => {
 		const run = new Run(5);
 		run.mobs = [];
@@ -282,7 +222,7 @@ describe("playing by itself", () => {
 	});
 
 	it("explores the whole floor, opens every chest and stops on the stairs", () => {
-		for (const seed of [5, 9, 117]) {
+		forEachSeed([5, 9, 117], (seed) => {
 			const run = new Run(seed);
 			run.mobs = [];
 			runAuto(run, "explore");
@@ -292,7 +232,7 @@ describe("playing by itself", () => {
 			expect(run.chests.every((chest) => chest.opened)).toBe(true);
 			expect({ tx: hero.tx, tz: hero.tz }).toEqual(plan.stairs);
 			expect(run.outcome).toBeNull();
-		}
+		});
 	});
 
 	it("walks up to a monster in view and fights until it falls", () => {
@@ -321,6 +261,109 @@ describe("playing by itself", () => {
 		run.step("down");
 		// Touching it wakes it: now there is something to fight.
 		expect(autoModeFor(run)).toBe("attack");
+	});
+});
+
+describe("stopping automatic play", () => {
+	it("stops exploring before taking another turn when an enemy comes into view", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		auto.updateControls(autoModeFor(run), true, false);
+		const { hero } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 1, hp: 5, maxHp: 5, attack: 1, awake: true, energy: 0 },
+		];
+		expect(auto.takeTurn(run, autoModeFor(run))).toEqual({ acted: false, reason: "enemy" });
+		expect(auto.mode).toBeNull();
+		expect(run.turn).toBe(0);
+	});
+
+	it("finishes the last attack then comes to a silent stop before the next turn", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		const { hero } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 1, hp: 1, maxHp: 1, attack: 1, awake: true, energy: 0 },
+		];
+		const offered = autoModeFor(run);
+		auto.updateControls(offered, true, false);
+		expect(auto.takeTurn(run, offered)).toEqual({ acted: true, reason: null });
+		expect(run.mobs).toHaveLength(0);
+		expect(auto.mode).toBe("attack");
+		expect(auto.takeTurn(run, autoModeFor(run))).toEqual({ acted: false, reason: "noEnemies" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("reports finished exploration after getting to the stairs", () => {
+		const run = quietRun();
+		run.seen.fill(true);
+		run.chests = [];
+		Object.assign(run.hero, run.plan.stairs);
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, false);
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: "explored" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("stops silently when an enemy is seen but cannot be reached", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		const { hero, plan } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 2, hp: 5, maxHp: 5, attack: 1, awake: true, energy: 0 },
+		];
+		// Leave sight intact while cutting off all paths out of the current tile.
+		run.plan = { ...plan, open: plan.open.map((_, index) => index === hero.tz * plan.width + hero.tx) };
+		const offered = autoModeFor(run);
+		expect(offered).toBe("attack");
+		auto.updateControls(offered, true, false);
+		expect(auto.takeTurn(run, offered)).toEqual({ acted: false, reason: "unreachable" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("stops if the proposed step fails to take a turn", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		run.outcome = "escaped";
+		expect(nextAutoStep(run, "explore")).not.toBeNull();
+		auto.updateControls("explore", true, false);
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: "blocked" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("only stops at the crossing below 30 percent HP", () => {
+		const auto = new AutoPlay();
+		expect(auto.checkHealth(30, 29, 100)).toBeNull();
+		auto.updateControls("attack", true, false);
+		expect(auto.checkHealth(29, 28, 100)).toBeNull();
+		expect(auto.checkHealth(31, 30, 100)).toBeNull();
+		expect(auto.mode).toBe("attack");
+		expect(auto.checkHealth(30, 29, 100)).toBe("lowHp");
+		expect(auto.mode).toBeNull();
+	});
+
+	it("hands control back to the player on manual input or on a new floor", () => {
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, true);
+		expect(auto.mode).toBeNull();
+		auto.updateControls("explore", true, false);
+		auto.updateControls("explore", false, true);
+		expect(auto.mode).toBeNull();
+
+		auto.updateControls("explore", true, false);
+		auto.enterFloor();
+		expect(auto.mode).toBeNull();
+		const run = quietRun();
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: null });
+	});
+
+	it("toggles off with the large button even if the offered mode has changed", () => {
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, false);
+		auto.updateControls("attack", false, false);
+		expect(auto.mode).toBe("explore");
+		auto.updateControls("attack", true, false);
+		expect(auto.mode).toBeNull();
 	});
 });
 

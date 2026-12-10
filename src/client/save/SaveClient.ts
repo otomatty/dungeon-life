@@ -9,24 +9,31 @@ const REQUEST_TIMEOUT_MS = 4000;
 
 export type SaveLocation = "server" | "device";
 
+export interface SaveStorage {
+	getItem(key: string): string | null;
+	setItem(key: string, value: string): void;
+}
+
+type SaveFetch = (path: string, options: RequestInit) => Promise<Response>;
+type PlayerIdCrypto = Pick<Crypto, "getRandomValues"> & Partial<Pick<Crypto, "randomUUID">>;
+
 // Browser storage can be missing or throw (private mode, embedded previews),
 // so every access is guarded and falls back to memory for this session.
 const memory = new Map<string, string>();
 
-function readStored(key: string): string | null {
+function readStored(storage: SaveStorage, key: string): string | null {
 	try {
-		const stored =
-			window.localStorage.getItem(key) ?? window.localStorage.getItem(key.replace(KEY_PREFIX, OLD_KEY_PREFIX));
+		const stored = storage.getItem(key) ?? storage.getItem(key.replace(KEY_PREFIX, OLD_KEY_PREFIX));
 		return stored ?? memory.get(key) ?? null;
 	} catch {
 		return memory.get(key) ?? null;
 	}
 }
 
-function writeStored(key: string, value: string) {
+function writeStored(storage: SaveStorage, key: string, value: string) {
 	memory.set(key, value);
 	try {
-		window.localStorage.setItem(key, value);
+		storage.setItem(key, value);
 	} catch {
 		// Kept in memory only.
 	}
@@ -41,7 +48,7 @@ function parseJson(text: string | null): unknown {
 	}
 }
 
-function createPlayerId(): string {
+function createPlayerId(crypto: PlayerIdCrypto): string {
 	if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
 	// randomUUID only exists on HTTPS and localhost. Opening the dev server from a phone over
 	// plain HTTP is common, so build the same kind of ID (UUID v4) from random bytes there.
@@ -60,15 +67,19 @@ function createPlayerId(): string {
 export class SaveClient {
 	private readonly playerId: string;
 
-	constructor() {
-		const stored = readStored(PLAYER_ID_KEY);
-		this.playerId = stored !== null && isPlayerId(stored) ? stored : createPlayerId();
-		writeStored(PLAYER_ID_KEY, this.playerId);
+	constructor(
+		private readonly storage: SaveStorage,
+		private readonly request: SaveFetch,
+		playerIdCrypto: PlayerIdCrypto = crypto,
+	) {
+		const stored = readStored(storage, PLAYER_ID_KEY);
+		this.playerId = stored !== null && isPlayerId(stored) ? stored : createPlayerId(playerIdCrypto);
+		writeStored(storage, PLAYER_ID_KEY, this.playerId);
 	}
 
 	async load(): Promise<SaveData | null> {
 		try {
-			const response = await fetch(`/api/saves/${this.playerId}`, {
+			const response = await this.request(`/api/saves/${this.playerId}`, {
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			});
 			if (response.ok) {
@@ -79,13 +90,13 @@ export class SaveClient {
 		} catch {
 			// Fall through to the copy on this device.
 		}
-		return parseSaveData(parseJson(readStored(LOCAL_SAVE_KEY)));
+		return parseSaveData(parseJson(readStored(this.storage, LOCAL_SAVE_KEY)));
 	}
 
 	async save(data: SaveData): Promise<SaveLocation> {
-		writeStored(LOCAL_SAVE_KEY, JSON.stringify(data));
+		writeStored(this.storage, LOCAL_SAVE_KEY, JSON.stringify(data));
 		try {
-			const response = await fetch(`/api/saves/${this.playerId}`, {
+			const response = await this.request(`/api/saves/${this.playerId}`, {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(data),

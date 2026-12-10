@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import migration from "../migrations/0001_create_saves.sql?raw";
 import type { SaveData } from "../src/shared/save.ts";
+import app from "../src/worker/index.ts";
 
 // These tests run inside the Workers runtime against a local D1 database.
 
@@ -64,6 +65,35 @@ describe("save API", () => {
 		const response = await put("/api/saves/not-a-uuid", JSON.stringify(save));
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({ error: "invalid_player_id" });
+	});
+
+	it("rejects a read for an invalid player id", async () => {
+		const response = await request("/api/saves/not-a-uuid");
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "invalid_player_id" });
+	});
+
+	it.each([
+		{ problem: "malformed JSON", data: "{not json" },
+		{ problem: "an unsupported version", data: JSON.stringify({ ...save, version: 7 }) },
+	])("ignores a stored save with $problem", async ({ data }) => {
+		const playerId = crypto.randomUUID();
+		await env.DB.prepare("INSERT INTO saves (player_id, data, updated_at) VALUES (?1, ?2, ?3)")
+			.bind(playerId, data, "2026-12-10T00:00:00.000Z")
+			.run();
+
+		const response = await request(`/api/saves/${playerId}`);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ save: null, updatedAt: null });
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
+	});
+
+	it("returns an uncached generic error when the database binding is unavailable", async () => {
+		const response = await app.request(`/api/saves/${crypto.randomUUID()}`);
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({ error: "internal_error" });
+		expect(response.headers.get("Cache-Control")).toBe("no-store");
 	});
 
 	it("rejects malformed JSON and invalid save data", async () => {

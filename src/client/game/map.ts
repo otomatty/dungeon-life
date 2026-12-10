@@ -360,3 +360,16 @@ export function moveWithCollision(
 	const nextZ = free(nextX, z + dz, nextX, z) ? z + dz : z;
 	return { x: nextX, z: nextZ };
 }
+
+/** The closest the hero can move towards a townsperson. */
+const NPC_BODY_DISTANCE = 0.6;
+
+/** An approaching step into a townsperson's space is blocked. The hero can always step away. */
+export function bumpsIntoResident(
+	from: { x: number; z: number },
+	to: { x: number; z: number },
+	resident: { x: number; z: number },
+): boolean {
+	const after = Math.hypot(resident.x - to.x, resident.z - to.z);
+	return after < NPC_BODY_DISTANCE && after < Math.hypot(resident.x - from.x, resident.z - from.z);
+}
