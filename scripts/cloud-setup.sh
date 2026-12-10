@@ -12,6 +12,12 @@ fi
 
 node_dir=/opt/node24
 
+can_reuse_node() {
+	local installed=$1 required=$2
+	[[ $installed =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $installed == "v${required%%.*}."* ]] || return 1
+	printf '%s\n' "$required" "${installed#v}" | LC_ALL=C sort -V -C
+}
+
 # 取得・展開・依存のインストールの制限時間は合計 20 + 90 + 30 + 60 × 2 = 260 秒（強制終了までの猶予を除く）。
 install_node() (
 	archive="node-v${node_version}-linux-x64.tar.xz"
@@ -28,9 +34,9 @@ install_node() (
 )
 
 if node_version=$(cat .node-version 2>/dev/null) && [[ $node_version =~ ^24\.[0-9]+\.[0-9]+$ ]]; then
-	node_major=${node_version%%.*}
-	installed_version=$(timeout --kill-after=1s 5s "$node_dir/bin/node" --version 2>/dev/null)
-	if [[ $installed_version == "v${node_major}."* ]] || install_node >/dev/null 2>&1; then
+	installed_version=$(timeout --kill-after=1s 5s "$node_dir/bin/node" --version 2>/dev/null) || installed_version=
+	# 同じメジャー版で .node-version 以上の Node.js は再利用する。
+	if can_reuse_node "$installed_version" "$node_version" || install_node >/dev/null 2>&1; then
 		# セッションの PATH では /root/.local/bin が /opt/node22/bin より先にある。
 		# このスクリプトでも、依存パッケージのインストールと版の表示に同じリンクを使う。
 		if mkdir -p "$HOME/.local/bin" 2>/dev/null; then
