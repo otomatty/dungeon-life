@@ -8,8 +8,10 @@ import {
 	makeSave,
 	openGame,
 	returnToTown,
+	tapKeyBetweenFrames,
 	ui,
 	useHotbarItem,
+	waitForFrames,
 } from "./game.ts";
 
 const SEED = 123;
@@ -31,7 +33,9 @@ test("using a bread lowers its count, and the exit takes the hero back to the vi
 	await expect(ui.toast(page)).toContainText("町へ戻った");
 });
 
-test("the large button starts exploring by itself and a manual step stops it", async ({ page }) => {
+test("the large button starts exploring by itself and a direction tapped between two frames stops it", async ({
+	page,
+}) => {
 	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	await expect(ui.promptMain(page)).toContainText("探索");
@@ -40,14 +44,11 @@ test("the large button starts exploring by itself and a manual step stops it", a
 	await expect(ui.promptMain(page)).toContainText("探索中");
 	await expectInDungeon(page, 1);
 	await expect.poll(async () => (await ui.turn(page).textContent()) ?? "").not.toBe("TURN 0");
-	// ゲームは「そのコマでキーが押されているか」で自動を止める。押して離すまでがコマとコマの間に収まると読まれないので、押し続ける。
-	await page.keyboard.down("ArrowLeft");
-	try {
-		await expect(ui.promptMain(page)).not.toContainText("探索中");
-		await expect(ui.promptMain(page)).toContainText("探索");
-	} finally {
-		await page.keyboard.up("ArrowLeft");
-	}
+	// 押して離すまでがコマとコマの間に収まっても、押された向きは覚えられていて、自動が止まる。
+	await tapKeyBetweenFrames(page, "ArrowLeft");
+	await waitForFrames(page, 3);
+	expect(await ui.promptMain(page).textContent()).not.toContain("探索中");
+	await expect(ui.promptMain(page)).toContainText("探索");
 });
 
 test("exploring meets a monster, attacking beats it, and the stairs lead down to B2F", async ({ page }) => {

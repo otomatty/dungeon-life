@@ -5,7 +5,7 @@ import { tileCenter } from "../src/client/game/map.ts";
 import { SAVE_VERSION, type Facing, type SaveData } from "../src/shared/save.ts";
 
 /** 町の名前(迷宮にいるあいだは別の名前が出る)。 */
-const VILLAGE_NAME = "崖のふもとの村";
+export const VILLAGE_NAME = "崖のふもとの村";
 
 export const PLAYER_ID_KEY = "dungeon-life:player-id";
 export const LOCAL_SAVE_KEY = "dungeon-life:save";
@@ -149,6 +149,63 @@ export async function holdKeyForTurns(page: Page, key: string, count: number): P
 	}
 }
 
+/** ページの中でキーを押してすぐ離す。押して離すまでがコマとコマの間に収まる(どのコマでも「押されている」状態にならない)。 */
+export async function tapKeyBetweenFrames(page: Page, code: string): Promise<void> {
+	await page.evaluate((key) => {
+		window.dispatchEvent(new KeyboardEvent("keydown", { code: key, bubbles: true }));
+		window.dispatchEvent(new KeyboardEvent("keyup", { code: key, bubbles: true }));
+	}, code);
+}
+
+/**
+ * 1 手のあとの待ちのあいだに押す。ページの中で `first` のキーを押してすぐ離し、手数の表示(`#stat-turn`)が変わったのを
+ * 見たその場で `then` を行う(キーを押してすぐ離す、またはセレクターの要素を `click()` する)。
+ * 手数が変わった直後の 3 コマは待ち(0.14 秒。1 コマは最大 0.05 秒)なので、`then` は必ず待ちのあいだに読まれる。
+ */
+export async function pressDuringTurnPause(
+	page: Page,
+	first: string,
+	then: { key: string } | { click: string },
+): Promise<void> {
+	await page.evaluate(
+		({ firstKey, next }) => {
+			// oxlint-disable-next-line unicorn/consistent-function-scoping -- ページの中で実行する関数なので、ファイルの外の名前は使えない
+			const tap = (code: string) => {
+				window.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true }));
+				window.dispatchEvent(new KeyboardEvent("keyup", { code, bubbles: true }));
+			};
+			return new Promise<void>((resolve, reject) => {
+				const turn = document.querySelector("#stat-turn");
+				if (turn === null) {
+					reject(new Error("#stat-turn がありません"));
+					return;
+				}
+				const before = turn.textContent;
+				tap(firstKey);
+				const watch = () => {
+					if (turn.textContent === before) {
+						requestAnimationFrame(watch);
+						return;
+					}
+					if ("key" in next) {
+						tap(next.key);
+					} else {
+						const target = document.querySelector(next.click);
+						if (!(target instanceof HTMLElement)) {
+							reject(new Error(`${next.click} がありません`));
+							return;
+						}
+						target.click();
+					}
+					resolve();
+				};
+				requestAnimationFrame(watch);
+			});
+		},
+		{ firstKey: first, next: then },
+	);
+}
+
 /** 描画が `count` コマ進むまで待つ(「しばらく押し続けても」を、時間でなくコマ数で待つため)。 */
 export async function waitForFrames(page: Page, count: number): Promise<void> {
 	await page.evaluate(
@@ -186,17 +243,9 @@ export async function waitUntilStill(page: Page, frames = 8): Promise<{ x: numbe
 }
 
 /**
- * 迷宮で Space を押す。迷宮は 1 手のあとの待ち(数コマ)のあいだ、押された Space を捨てる。
- * 遅い環境では待ちが長く、押しても効かないことがあるので、`done()` が真になるまで押し直す。
- */
-async function pressSpaceUntil(page: Page, done: () => Promise<boolean>, timeout = 60_000): Promise<void> {
-	await pressUntil(page, done, () => page.keyboard.press("Space"), timeout);
-}
-
-/**
  * `done()` が真になるまで、`press()` を押し直す。確かめるのは押す前に 1 回だけで、押したあとは 5 コマ待つ。
- * 5 コマ待つのは、迷宮の 1 手のあとの待ちが 3 コマだから。待てば押下は「効いた」か「捨てられて待ちが明けた」かに決まり、
- * 前の押下が処理されないうちに次を押して、余分な押下が読まれる(町に戻った直後に、もう一度迷宮に入る)ことがない。
+ * 町の会話では、押下が読まれて画面に出るまで数コマかかる。待ってから確かめ直すので、
+ * 前の押下が処理されないうちに次を押して、余分な押下が読まれる(会話を閉じた直後に、開き直す)ことがない。
  */
 async function pressUntil(
 	page: Page,
@@ -223,34 +272,35 @@ export async function closeDialogue(page: Page): Promise<void> {
 	);
 }
 
-/** 迷宮で Space を押して待ち、手数が進んだら止める。進んだあとの手数を返す。 */
+/** 迷宮で Space を 1 回押し、手数が 1 つ進むのを待つ。待ちのあいだに押しても覚えられて、次の 1 手になる。進んだあとの手数を返す。 */
 export async function waitOneTurn(page: Page): Promise<number> {
 	const before = await readTurn(page);
-	await pressSpaceUntil(page, async () => (await readTurn(page)) > before);
-	return readTurn(page);
+	await page.keyboard.press("Space");
+	await expectTurn(page, before + 1);
+	return before + 1;
 }
 
-/** 迷宮の出口で Space を押し、町へ戻る。町に戻ったら押さない(押すと、もう一度迷宮に入る)。 */
+/** 迷宮の出口で Space を 1 回押し、町へ戻る。町に戻ったら押さない(押すと、もう一度迷宮に入る)。 */
 export async function returnToTown(page: Page): Promise<void> {
 	await expect(ui.promptSecond(page)).toContainText("町へ戻る");
-	await pressSpaceUntil(page, async () => (await ui.placeName(page).textContent()) === VILLAGE_NAME);
+	await page.keyboard.press("Space");
+	await expect(ui.placeName(page)).toHaveText(VILLAGE_NAME);
 }
 
-/** 階段の上で Space を押し、階が変わるまで押し直す。 */
+/** 階段の上で Space を 1 回押し、階が変わるのを待つ。 */
 export async function descendStairs(page: Page, fromFloor: number): Promise<void> {
 	await expect(ui.promptSecond(page)).toContainText("降りる");
-	await pressSpaceUntil(page, async () => (await ui.placeFloor(page).textContent()) !== `B${fromFloor}F`);
+	await page.keyboard.press("Space");
+	await expect(ui.placeFloor(page)).not.toHaveText(`B${fromFloor}F`);
 }
 
-/** ホットバーの道具を押し、数が減るまで押し直す(待ちのあいだは使えず、押しても捨てられる)。 */
+/** ホットバーの道具を 1 回押し、数が 1 つ減るのを待つ。待ちのあいだに押しても覚えられて、次の 1 手になる。 */
 export async function useHotbarItem(page: Page, label: string): Promise<void> {
-	const count = page.locator(`#hotbar button[aria-label="${label}"] b`);
+	const button = page.locator(`#hotbar button[aria-label="${label}"]`);
+	const count = button.locator("b");
 	const before = Number(await count.textContent());
-	await pressUntil(
-		page,
-		async () => Number(await count.textContent()) < before,
-		() => page.locator(`#hotbar button[aria-label="${label}"]`).click(),
-	);
+	await button.click();
+	await expect(count).toHaveText(String(before - 1));
 }
 
 /** 手数が `frames` コマ続けて変わらなくなるまで待つ(押しっぱなしの繰り返しが出切ったしるし)。 */
