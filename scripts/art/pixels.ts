@@ -15,7 +15,7 @@ export function hex(value: string): Rgb {
 export type Ramp = readonly Rgb[];
 
 export function ramp(...colors: string[]): Ramp {
-	return colors.map(hex);
+	return colors.map((color) => hex(color));
 }
 
 export function clampedAt<T>(items: readonly T[], index: number): T {

@@ -277,7 +277,7 @@ async function all<K extends string, V>(entries: Record<K, Promise<V>>): Promise
 	return resolved as Record<K, V>;
 }
 
-async function dungeonTextures(floor: string, wall: string, dark: string): Promise<DungeonTextures> {
+function dungeonTextures(floor: string, wall: string, dark: string): Promise<DungeonTextures> {
 	return all({ floor: tile(floor), wall: tile(wall), dark: tile(dark) });
 }
 

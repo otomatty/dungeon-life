@@ -84,7 +84,11 @@ export class CameraPanel {
 		const presets = document.createElement("div");
 		presets.className = "camera-presets";
 		for (const preset of CAMERA_PRESETS) {
-			presets.append(button(preset.label, () => this.apply(preset.settings[this.host.orientation])));
+			presets.append(
+				button(preset.label, () => {
+					this.apply(preset.settings[this.host.orientation]);
+				}),
+			);
 		}
 
 		const rows = document.createElement("div");
@@ -103,19 +107,27 @@ export class CameraPanel {
 		});
 		actions.append(
 			copy,
-			button("初期値に戻す", () => this.apply(DEFAULT_CAMERA[this.host.orientation])),
-			button("閉じる", () => this.toggle(false)),
+			button("初期値に戻す", () => {
+				this.apply(DEFAULT_CAMERA[this.host.orientation]);
+			}),
+			button("閉じる", () => {
+				this.toggle(false);
+			}),
 		);
 
 		this.panel.append(presets, rows, this.summary, actions);
 		// Keep taps and drags on the panel from also steering the player.
-		this.panel.addEventListener("pointerdown", (event) => event.stopPropagation());
+		this.panel.addEventListener("pointerdown", (event) => {
+			event.stopPropagation();
+		});
 
-		element("camera-toggle", HTMLButtonElement).addEventListener("click", () =>
-			this.toggle(Boolean(this.panel.hidden)),
-		);
+		element("camera-toggle", HTMLButtonElement).addEventListener("click", () => {
+			this.toggle(Boolean(this.panel.hidden));
+		});
 		// Turning the phone switches to the other set of values.
-		window.addEventListener("resize", () => this.refresh());
+		window.addEventListener("resize", () => {
+			this.refresh();
+		});
 		this.refresh();
 	}
 

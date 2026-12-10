@@ -505,7 +505,7 @@ export class DungeonView {
 		const nearest = this.torches
 			.filter((torch) => torch.mesh.visible && (this.goal.light[torch.tile] ?? 0) >= SEEN_NOW.light)
 			.map((torch) => torch.light)
-			.sort((a, b) => Math.hypot(a.x - hero.x, a.z - hero.z) - Math.hypot(b.x - hero.x, b.z - hero.z));
+			.toSorted((a, b) => Math.hypot(a.x - hero.x, a.z - hero.z) - Math.hypot(b.x - hero.x, b.z - hero.z));
 		this.torchLights.forEach((light, index) => {
 			const spot = nearest[index];
 			light.visible = spot !== undefined;

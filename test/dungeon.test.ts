@@ -26,6 +26,50 @@ function reachable(plan: FloorPlan, from: Pos): Set<string> {
 	return seen;
 }
 
+const kindsOn = (floor: number) =>
+	new Set([1, 2, 3, 4, 5, 6].flatMap((seed) => generateFloor(seed, floor).monsters.map((monster) => monster.kind)));
+
+/** A run with the monsters removed, for testing the hero's own rules. */
+function quietRun(seed = 5): Run {
+	const run = new Run(seed);
+	run.mobs = [];
+	return run;
+}
+
+/** Walks a run down to a floor and leaves only that floor's boss, one blow from death. */
+function bossFight(floor: number) {
+	const run = new Run(9);
+	while (run.floor < floor) {
+		run.mobs = [];
+		run.gate = { tx: 0, tz: 0 };
+		run.hero.tx = run.plan.stairs.tx;
+		run.hero.tz = run.plan.stairs.tz;
+		run.interact();
+	}
+	const king = run.mobs.find((mob) => MOBS[mob.kind].boss);
+	if (king === undefined) throw new Error("No boss on this floor");
+	expect(run.use("recall")).toBe(false);
+	expect(run.stairsOpen).toBe(false);
+	run.mobs = [king];
+	king.hp = 1;
+	run.hero.tx = king.tx;
+	run.hero.tz = king.tz + 1;
+	run.step("up");
+	return run;
+}
+
+/** Keeps taking the step that is proposed until none is left, and says how many turns that took. */
+function runAuto(run: Run, mode: AutoMode, limit = 3000): number {
+	for (let turns = 0; turns < limit; turns++) {
+		const facing = nextAutoStep(run, mode);
+		if (facing === null) return turns;
+		expect(run.step(facing)).toBe(true);
+	}
+	throw new Error("Never came to rest");
+}
+
+const count = (visible: boolean[]) => visible.filter(Boolean).length;
+
 describe("dungeon floors", () => {
 	it("builds the same floor from the same seed", () => {
 		expect(generateFloor(42, 3)).toEqual(generateFloor(42, 3));
@@ -66,22 +110,13 @@ describe("dungeon floors", () => {
 	});
 
 	it("changes its monsters with the depth", () => {
-		const kindsOn = (floor: number) =>
-			new Set([1, 2, 3, 4, 5, 6].flatMap((seed) => generateFloor(seed, floor).monsters.map((monster) => monster.kind)));
-		expect([...kindsOn(1)].sort()).toEqual(["bat", "slime"]);
+		expect([...kindsOn(1)].toSorted()).toEqual(["bat", "slime"]);
 		expect(kindsOn(8).has("slime")).toBe(false);
 		expect(kindsOn(8).has("orc") || kindsOn(8).has("ghost")).toBe(true);
 	});
 });
 
 describe("an expedition", () => {
-	/** A run with the monsters removed, for testing the hero's own rules. */
-	function quietRun(seed = 5): Run {
-		const run = new Run(seed);
-		run.mobs = [];
-		return run;
-	}
-
 	it("starts the hero at the entrance, which is also the way out", () => {
 		const run = new Run(11);
 		expect(run.hero).toMatchObject({ tx: run.plan.start.tx, tz: run.plan.start.tz, hp: 72, level: 1 });
@@ -111,10 +146,10 @@ describe("an expedition", () => {
 		const run = quietRun();
 		const { hero } = run;
 		run.mobs = [
-			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz - 1, hp: 5, maxHp: 5, attack: 4, awake: true, energy: 0 },
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 1, hp: 5, maxHp: 5, attack: 4, awake: true, energy: 0 },
 		];
-		if (!isOpen(run.plan, hero.tx, hero.tz - 1)) return;
-		for (let i = 0; i < 5 && run.mobs.length > 0; i++) run.step("up");
+		expect(isOpen(run.plan, hero.tx, hero.tz + 1)).toBe(true);
+		for (let i = 0; i < 5 && run.mobs.length > 0; i++) run.step("down");
 		expect(run.mobs).toHaveLength(0);
 		expect(hero.xp + hero.level).toBeGreaterThan(1);
 		expect(hero.tz).toBe(run.plan.start.tz);
@@ -158,28 +193,6 @@ describe("an expedition", () => {
 		expect(run.floor).toBe(2);
 		expect(run.hero).toMatchObject(run.plan.start);
 	});
-
-	/** Walks a run down to a floor and leaves only that floor's boss, one blow from death. */
-	function bossFight(floor: number) {
-		const run = new Run(9);
-		while (run.floor < floor) {
-			run.mobs = [];
-			run.gate = { tx: 0, tz: 0 };
-			run.hero.tx = run.plan.stairs.tx;
-			run.hero.tz = run.plan.stairs.tz;
-			run.interact();
-		}
-		const king = run.mobs.find((mob) => MOBS[mob.kind].boss);
-		if (king === undefined) throw new Error("No boss on this floor");
-		expect(run.use("recall")).toBe(false);
-		expect(run.stairsOpen).toBe(false);
-		run.mobs = [king];
-		king.hp = 1;
-		run.hero.tx = king.tx;
-		run.hero.tz = king.tz + 1;
-		run.step("up");
-		return run;
-	}
 
 	it("opens a gate home and the stairs down when the first boss falls", () => {
 		const run = bossFight(5);
@@ -241,14 +254,14 @@ describe("an expedition", () => {
 	it("hides a mimic as a chest until it is touched", () => {
 		const run = quietRun();
 		const { hero } = run;
-		if (!isOpen(run.plan, hero.tx, hero.tz - 1)) return;
+		expect(isOpen(run.plan, hero.tx, hero.tz + 1)).toBe(true);
 		const hp = MOBS.mimic.hp;
 		run.mobs = [
-			{ id: 7, kind: "mimic", tx: hero.tx, tz: hero.tz - 1, hp, maxHp: hp, attack: 9, awake: false, energy: 0 },
+			{ id: 7, kind: "mimic", tx: hero.tx, tz: hero.tz + 1, hp, maxHp: hp, attack: 9, awake: false, energy: 0 },
 		];
 		run.wait();
 		expect(hero.hp).toBe(72);
-		run.step("up");
+		run.step("down");
 		expect(run.mobs[0]?.awake).toBe(true);
 		run.wait();
 		expect(hero.hp).toBeLessThan(72);
@@ -256,16 +269,6 @@ describe("an expedition", () => {
 });
 
 describe("playing by itself", () => {
-	/** Keeps taking the step that is proposed until none is left, and says how many turns that took. */
-	function runAuto(run: Run, mode: AutoMode, limit = 3000): number {
-		for (let turns = 0; turns < limit; turns++) {
-			const facing = nextAutoStep(run, mode);
-			if (facing === null) return turns;
-			expect(run.step(facing)).toBe(true);
-		}
-		throw new Error("Never came to rest");
-	}
-
 	it("explores when nothing is in view and fights when something is", () => {
 		const run = new Run(5);
 		run.mobs = [];
@@ -323,7 +326,6 @@ describe("playing by itself", () => {
 
 describe("sight", () => {
 	const plan = generateFloor(117, 1);
-	const count = (visible: boolean[]) => visible.filter(Boolean).length;
 	const inRoom = (room: FloorPlan["rooms"][number], index: number) => {
 		const tx = index % plan.width;
 		const tz = Math.floor(index / plan.width);
@@ -353,9 +355,11 @@ describe("sight", () => {
 		if (room === undefined) throw new Error("The start is not in a room");
 		const visible = visibleTiles(plan, plan.start, true);
 		for (let index = 0; index < visible.length; index++) {
-			if (inRoom(room, index)) expect(visible[index]).toBe(true);
-			const elsewhere = plan.rooms.some((other) => other !== room && inRoom(other, index));
-			if (elsewhere) expect(visible[index]).toBe(false);
+			const inStartRoom = inRoom(room, index);
+			const inOtherRoom = plan.rooms.some((other) => other !== room && inRoom(other, index));
+			if (!inStartRoom && !inOtherRoom) continue;
+			expect(visible[index], `マス ${index} の視界`).toBe(inStartRoom);
+			expect(inStartRoom && inOtherRoom, `マス ${index} で部屋が重なっている`).toBe(false);
 		}
 	});
 

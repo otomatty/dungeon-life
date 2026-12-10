@@ -271,17 +271,17 @@ bun run dev        # http://localhost:5173/
 
 ## コマンド
 
-| コマンド                        | 内容                                     |
-| ------------------------------- | ---------------------------------------- |
-| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く) |
-| `bun run check`                 | 型チェック + 整形チェック + リント       |
-| `bun run test`                  | テスト(Workers ランタイム + ローカル D1) |
-| `bun run format`                | 整形                                     |
-| `bun run build`                 | 本番ビルド                               |
-| `bun run deploy`                | Cloudflare へデプロイ                    |
-| `bun run db:local`              | ローカル D1 にマイグレーションを適用     |
-| `bun run art`                   | 仮の絵の PNG をすべて描き直す            |
-| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                 |
+| コマンド                        | 内容                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                |
+| `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントの確認 |
+| `bun run test`                  | テスト(Workers ランタイム + ローカル D1)                                |
+| `bun run format`                | 整形                                                                    |
+| `bun run build`                 | 本番ビルド                                                              |
+| `bun run deploy`                | Cloudflare へデプロイ                                                   |
+| `bun run db:local`              | ローカル D1 にマイグレーションを適用                                    |
+| `bun run art`                   | 仮の絵の PNG をすべて描き直す                                           |
+| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                                                |
 
 試すときに便利なアドレスの指定(迷宮に入るときに効きます):
 

@@ -13,6 +13,8 @@ export interface PadDirection {
 
 const NONE: PadDirection = { x: 0, z: 0 };
 
+const round = (value: number) => Math.round(value * 1000) / 1000;
+
 /**
  * Which way a touch on the pad points. `dx` and `dy` are the offset of the touch from the middle
  * of the pad, as a share of its radius (y grows downwards). The result is one of the eight
@@ -23,6 +25,5 @@ export function padDirection(dx: number, dy: number): PadDirection {
 	// Round the angle to the nearest eighth of a turn.
 	const step = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
 	const angle = step * (Math.PI / 4);
-	const round = (value: number) => Math.round(value * 1000) / 1000;
 	return { x: round(Math.cos(angle)), z: round(Math.sin(angle)) };
 }

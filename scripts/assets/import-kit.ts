@@ -172,6 +172,7 @@ const PEOPLE: readonly (readonly [number, readonly string[]])[] = [
 	[29, ["boy", "townswoman", "child", "old-woman"]],
 ];
 for (const [id, names] of PEOPLE) {
+	// oxlint-disable-next-line eslint/no-await-in-loop -- シートごとに読み込んで書き出し、次のシートへ進む。
 	const people = await sheet(id, 8, 4, 4);
 	names.forEach((name, row) => {
 		const person = new Img(people.image.width, people.image.height);
@@ -193,8 +194,11 @@ const MONSTERS: readonly (readonly [number, readonly string[]])[] = [
 	[27, ["lava-slime", "mimic", "zombie", "golem"]],
 ];
 for (const [id, names] of MONSTERS) {
+	// oxlint-disable-next-line eslint/no-await-in-loop -- シートごとに読み込んで書き出し、次のシートへ進む。
 	const monsters = await sheet(id, 8, 4, 4);
-	names.forEach((name, row) => save(`mob-${name}`, strip(monsters, row)));
+	names.forEach((name, row) => {
+		save(`mob-${name}`, strip(monsters, row));
+	});
 }
 const bosses = await sheet(12, 10, 2, 1);
 save("mob-king-slime", picture(bosses, 0, 0));
@@ -202,9 +206,11 @@ save("mob-skeleton-king", picture(bosses, 1, 0));
 
 // --- Objects ---
 const props = await sheet(5, 8, 4, 4);
-[[], [], ["chest", "chest-open", "barrel", "crate"], ["campfire", "torch", "stairs", "well"]].forEach((names, row) =>
-	names.forEach((name, column) => save(name, picture(props, column, row))),
-);
+[[], [], ["chest", "chest-open", "barrel", "crate"], ["campfire", "torch", "stairs", "well"]].forEach((names, row) => {
+	names.forEach((name, column) => {
+		save(name, picture(props, column, row));
+	});
+});
 
 // These are drawn coarser than the rest (one art pixel is 16 image pixels).
 const places = await sheet(13, 16, 3, 3);
@@ -212,7 +218,11 @@ const places = await sheet(13, 16, 3, 3);
 	["entrance", "gate", "signpost"],
 	["notice-board", "street-lamp", "fountain"],
 	["altar", "anvil", "stall"],
-].forEach((names, row) => names.forEach((name, column) => save(name, picture(places, column, row))));
+].forEach((names, row) => {
+	names.forEach((name, column) => {
+		save(name, picture(places, column, row));
+	});
+});
 
 // --- Icons and effects ---
 const items = await sheet(30, 8, 6, 5);
@@ -241,7 +251,10 @@ const TEXTURES: readonly (readonly [number, string])[] = [
 	[44, "moss-wall"],
 	[45, "moss-dark"],
 ];
-for (const [id, name] of TEXTURES) save(name, (await sheet(id, 32)).image);
+for (const [id, name] of TEXTURES) {
+	// oxlint-disable-next-line eslint/no-await-in-loop -- 画像を順に書き出し、失敗した時点で止める。
+	save(name, (await sheet(id, 32)).image);
+}
 
 // --- The add-on pack: floor, wall and wall-top textures of three more dungeons, in that order ---
 if (addonFolder !== undefined) {
@@ -250,6 +263,7 @@ if (addonFolder !== undefined) {
 	);
 	for (const [index, name] of names.entries()) {
 		const file = join(addonFolder, "dungeons_addon", `dungeon_tile_${String(index + 1).padStart(2, "0")}.png`);
+		// oxlint-disable-next-line eslint/no-await-in-loop -- 画像を順に書き出し、失敗した時点で止める。
 		save(name, (await shrink(file, 32)).image);
 	}
 }
@@ -297,6 +311,7 @@ if (walkersFolder !== undefined) {
 		["townsfolk_4dir/townsfolk_elderly_woman_walk_4x4", "old-woman"],
 	];
 	for (const [file, name] of WALKERS) {
+		// oxlint-disable-next-line eslint/no-await-in-loop -- 原寸の画像を一枚ずつ処理してメモリの使用量を抑える。
 		const source: Sheet = { image: await soften(join(walkersFolder, `${file}.png`), 8), columns: 4, rows: 4 };
 		// Like the hero: one row per direction (front, left, right, back) becomes one column per
 		// direction (down, up, left, right). Every frame is cut to the same box, the smallest that

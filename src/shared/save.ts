@@ -29,7 +29,7 @@ export type SaveResponse = { save: SaveData; updatedAt: string } | { save: null;
 const MAX_COORDINATE = 1000;
 const MAX_PLAY_TIME_SEC = 60 * 60 * 24 * 365 * 10;
 const MAX_COUNT = 1_000_000_000;
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);

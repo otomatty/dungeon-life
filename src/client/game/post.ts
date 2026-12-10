@@ -110,7 +110,7 @@ export function createPostProcessing(renderer: WebGLRenderer, scene: Scene, came
 		// Kept moderate: every step of contrast also swallows more of the darkest tones.
 		contrast.contrast = 0.18 - night * 0.08;
 		contrast.brightness = 0.02 + night * 0.03;
-		warmth.intensity = 0.12 * (1 - night);
+		warmth.blendMode.opacity.value = 0.12 * (1 - night);
 	};
 	setNight(0);
 	return { composer, focus, depthOfField, setNight };

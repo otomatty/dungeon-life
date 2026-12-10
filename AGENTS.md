@@ -17,7 +17,7 @@
 ## 変更したら必ず実行する
 
 ```sh
-bun run check   # 型チェック + 整形チェック + リント
+bun run check   # 型チェック + 整形チェック + リント + 無効化コメントの確認
 bun run test
 ```
 
@@ -106,4 +106,24 @@ bun run test
 
 Lint では `any` とその危険な使い方、非 null アサーション (`!`)、根拠のない `as`、`@ts-ignore`、
 待っていない Promise や Promise の誤用、`switch` の分岐漏れを禁止する。`@ts-expect-error` には説明を書く。
-外から来るデータは `unknown` で受けて検査する。行ごとに Lint を無効化するときは理由を書く。
+外から来るデータは `unknown` で受けて検査する。
+
+## Lint のルール
+
+Oxlint のプラグインは `typescript`、`unicorn`、`oxc`、`import`、`promise`、`vitest` を使う。
+`correctness`、`suspicious`、`perf`、`pedantic` はエラーにし、警告が出たときも検査を失敗させる。
+`style` と `restriction` には、数値リテラルの制限や名前の長さ、キーの並びなど書き方の好みに関わる規則が多いので、種類ごとの有効化はしない。
+
+| 無効にしたルール                             | 理由                                                    |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `typescript/prefer-readonly-parameter-types` | three.js のオブジェクトなど、引数を更新する処理がある。 |
+| `eslint/max-lines`                           | ファイルの行数上限は別の issue で決める。               |
+| `eslint/max-lines-per-function`              | 関数の行数上限は別の issue で決める。                   |
+| `eslint/max-depth`                           | ネストの深さの上限は別の issue で決める。               |
+| `eslint/max-classes-per-file`                | ファイルごとのクラス数上限は別の issue で決める。       |
+| `import/max-dependencies`                    | ファイルごとの依存数上限は別の issue で決める。         |
+| `eslint/no-inline-comments`                  | 描画の数値などは同じ行に補足があると読みやすい。        |
+| `vitest/no-conditional-in-test`              | 地形の探索やテストデータの前提確認に分岐を使う。        |
+
+無効化が必要な行の直前に `// oxlint-disable-next-line <ルール名> -- <理由>` と書く。
+`bun run check` は、理由のない無効化、ファイルや範囲の無効化、使われていない無効化を検出する。

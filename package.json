@@ -9,7 +9,8 @@
 		"db:local": "bun scripts/migrate-local.ts",
 		"art": "bun scripts/art/build.ts",
 		"import-kit": "bun scripts/assets/import-kit.ts",
-		"check": "bun run typecheck && vp check",
+		"check": "bun run typecheck && vp check && bun run lint:comments",
+		"lint:comments": "bun scripts/check-lint-comments.ts",
 		"format": "vp fmt",
 		"test": "vp test",
 		"typecheck": "cf workers types && tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json"

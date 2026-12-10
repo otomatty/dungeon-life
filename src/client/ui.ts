@@ -65,6 +65,7 @@ export interface Target {
 }
 
 export function element<T extends HTMLElement>(id: string, kind: new () => T): T {
+	// oxlint-disable-next-line unicorn/prefer-query-selector -- ID を CSS セレクターとして解釈せず、そのまま検索する。
 	const found = document.getElementById(id);
 	if (!(found instanceof kind)) throw new Error(`要素 #${id} に ${kind.name} が必要です。`);
 	return found;
@@ -107,6 +108,13 @@ class Gauge {
 		if (this.label !== null) this.label.textContent = text;
 		this.box.classList.toggle("is-low", warnWhenLow && value / max < 0.3);
 	}
+}
+
+function setControlNote(box: HTMLElement, control: Control | null) {
+	box.hidden = control === null;
+	const [key, label] = [box.querySelector("kbd"), box.querySelector("span")];
+	if (key !== null) key.textContent = control?.key ?? "";
+	if (label !== null) label.textContent = control?.label ?? "";
 }
 
 /** The HTML layer drawn over the game canvas: status, map, bag, messages, talk and buttons. */
@@ -170,14 +178,18 @@ export class Ui {
 
 	constructor() {
 		this.buildBag();
-		element("inventory-close", HTMLButtonElement).addEventListener("click", () => this.toggleInventory(false));
+		element("inventory-close", HTMLButtonElement).addEventListener("click", () => {
+			this.toggleInventory(false);
+		});
 		this.inventoryUse.addEventListener("click", () => this.onUseItem?.(this.selected));
 		// Tapping the dialogue box advances it, the same as the action button.
 		this.dialogue.addEventListener("pointerdown", (event) => {
 			event.stopPropagation();
 			this.advanceDialogue();
 		});
-		window.addEventListener("keydown", (event) => this.onKey(event));
+		window.addEventListener("keydown", (event) => {
+			this.onKey(event);
+		});
 		this.setMode("town");
 	}
 
@@ -236,11 +248,11 @@ export class Ui {
 			const slot = this.slots.get(kind);
 			const count = slot?.querySelector("b");
 			if (slot !== undefined) slot.disabled = bag[kind] <= 0;
-			if (count != null) count.textContent = `${bag[kind]}`;
+			if (count !== null && count !== undefined) count.textContent = `${bag[kind]}`;
 			const row = this.rows.get(kind);
 			const rowCount = row?.querySelector("b");
 			row?.classList.toggle("is-empty", bag[kind] <= 0);
-			if (rowCount != null) rowCount.textContent = `×${bag[kind]}`;
+			if (rowCount !== null && rowCount !== undefined) rowCount.textContent = `×${bag[kind]}`;
 		}
 		this.select(this.selected);
 	}
@@ -377,7 +389,9 @@ export class Ui {
 		label.style.left = `${xPx}px`;
 		label.style.top = `${yPx}px`;
 		this.floaters.append(label);
-		window.setTimeout(() => label.remove(), FLOAT_MS);
+		window.setTimeout(() => {
+			label.remove();
+		}, FLOAT_MS);
 	}
 
 	get dialogueOpen(): boolean {
@@ -409,14 +423,8 @@ export class Ui {
 		this.mainButton.classList.toggle("is-running", main?.running === true);
 		this.secondButton.textContent = second?.label ?? "";
 		this.secondButton.hidden = second === null;
-		const note = (box: HTMLElement, control: Control | null) => {
-			box.hidden = control === null;
-			const [key, label] = [box.querySelector("kbd"), box.querySelector("span")];
-			if (key !== null) key.textContent = control?.key ?? "";
-			if (label !== null) label.textContent = control?.label ?? "";
-		};
-		note(this.mainPrompt, main);
-		note(this.secondPrompt, second);
+		setControlNote(this.mainPrompt, main);
+		setControlNote(this.secondPrompt, second);
 	}
 
 	setTimeLabel(label: string) {
@@ -427,7 +435,9 @@ export class Ui {
 		this.toastBox.textContent = message;
 		this.toastBox.classList.add("is-visible");
 		window.clearTimeout(this.toastTimer);
-		this.toastTimer = window.setTimeout(() => this.toastBox.classList.remove("is-visible"), TOAST_MS);
+		this.toastTimer = window.setTimeout(() => {
+			this.toastBox.classList.remove("is-visible");
+		}, TOAST_MS);
 	}
 
 	startDialogue(conversation: Conversation) {
@@ -482,7 +492,9 @@ export class Ui {
 			const row = create("button");
 			row.type = "button";
 			row.append(icon(kind), create("span", name), create("b"));
-			row.addEventListener("click", () => this.select(kind));
+			row.addEventListener("click", () => {
+				this.select(kind);
+			});
 			const item = create("li");
 			item.append(row);
 			list.append(item);
@@ -492,7 +504,9 @@ export class Ui {
 		this.bagButton.title = TEXT.bag;
 		this.bagButton.setAttribute("aria-label", TEXT.bag);
 		this.bagButton.append(create("kbd", "I"), icon("bag"));
-		this.bagButton.addEventListener("click", () => this.toggleInventory(!this.bagOpen));
+		this.bagButton.addEventListener("click", () => {
+			this.toggleInventory(!this.bagOpen);
+		});
 		this.hotbar.append(this.bagButton);
 	}
 
