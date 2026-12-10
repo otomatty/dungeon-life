@@ -386,7 +386,7 @@ cf d1 migrations apply <データベースID>
 - 二圃制から三圃制になると、休ませる畑は半分から 3 分の 1 に減り、春まきの豆が土を肥やします。[Britannica](https://www.britannica.com/topic/three-field-system)
 - 分業の例として、アダム・スミスは『国富論』第 1 編第 1 章で、10 人で分担すれば 1 日に約 48,000 本のピンを作れると書いています。[Wikisource](https://en.wikisource.org/wiki/The_Wealth_of_Nations/Book_I/Chapter_1)
 - 割り符は、イングランドで 1100 年ごろから公式に使われました。[Science Museum Group](https://collection.sciencemuseumgroup.org.uk/objects/co60506/medieval-exchequer-tally-sticks)
-- 水車は、1086 年のイングランドの土地台帳に 6,000 基あまりが記録されています。[The Mills Archive](https://new.millsarchive.org/from-quern-to-computer-the-history-of-flour-milling/7)
+- 1086 年のイングランドの土地台帳には、5,600〜6,000 か所あまりの製粉所(水車、または家畜の力で回すもの)が記録されています。風車が伝わるのは 12 世紀です。[Wikipedia](https://en.wikipedia.org/wiki/Domesday_Book)・[Windmill World](https://windmillworld.com/watermills/domesday.htm)・[Historic England](https://cms.historicengland.org.uk/images-books/publications/iha-mills/heag212-mills)
 - 機械時計の資料です。[オックスフォード大学](https://www.cabinet.ox.ac.uk/node/7890)
 - 活字は中国と朝鮮で先に使われ、グーテンベルクは印刷を機械化しました。[Britannica](https://britannica.com/question/What-did-Johannes-Gutenberg-do-to-change-the-world)
 - ロボットに手順を教えて自動化する先行作です。手順を教える仕組みの方向を参考にします。[Autonauts](https://store.steampowered.com/app/979120/Autonauts/)
