@@ -180,6 +180,19 @@ describe("collision", () => {
 });
 
 describe("height", () => {
+	it("returns zero height for coordinates outside the map", () => {
+		for (const [tx, tz] of [
+			[-1, 4],
+			[MAP_WIDTH, 4],
+			[20, -1],
+			[20, MAP_DEPTH],
+		] as const) {
+			const { x, z } = tileCenter(tx, tz);
+			expect(groundHeight(tx, tz)).toBe(0);
+			expect(heightAt(x, z)).toBe(0);
+		}
+	});
+
 	it("climbs evenly up a flight of stairs", () => {
 		const { x } = tileCenter(19, 21);
 		const south = tileCenter(19, 21).z + 0.5;
@@ -213,6 +226,27 @@ describe("height", () => {
 });
 
 describe("townspeople who stroll about", () => {
+	it("rests for a second before retrying when all candidate destinations are blocked", () => {
+		const home = tileCenter(8, 24);
+		const river = tileCenter(8, 22);
+		expect(canStandAt(home.x, home.z, RADIUS)).toBe(true);
+		expect(canStandAt(river.x, river.z, RADIUS)).toBe(false);
+		let draws = 0;
+		const walker = new Wanderer(home, 2, () => {
+			draws++;
+			return draws === 1 || draws % 2 === 0 ? 0.5 : 0;
+		});
+
+		walker.update(2, null);
+		expect(draws).toBe(13);
+		walker.update(0.75, null);
+		expect(draws).toBe(13);
+		walker.update(0.25, null);
+		expect(draws).toBe(25);
+		expect(walker.moving).toBe(false);
+		expect({ x: walker.x, z: walker.z }).toEqual(home);
+	});
+
 	it("stay near home, on ground they can stand on, and never change terrace without stairs", () => {
 		for (const npc of NPCS.filter((candidate) => candidate.wander > 0)) {
 			const home = tileCenter(npc.tx, npc.tz);

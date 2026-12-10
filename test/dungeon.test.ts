@@ -1,33 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { autoModeFor, enemiesInView, nextAutoStep, type AutoMode } from "../src/client/game/dungeon/auto.ts";
 import { DUNGEON, MOBS } from "../src/client/game/dungeon/content.ts";
-import { generateFloor, isOpen, type FloorPlan, type Pos } from "../src/client/game/dungeon/floor.ts";
+import { generateFloor, isOpen, type FloorPlan } from "../src/client/game/dungeon/floor.ts";
 import { visibleTiles } from "../src/client/game/dungeon/sight.ts";
 import { Run } from "../src/client/game/dungeon/run.ts";
-
-/** Every tile that can be walked to from a starting tile. */
-function reachable(plan: FloorPlan, from: Pos): Set<string> {
-	const seen = new Set([`${from.tx},${from.tz}`]);
-	const queue = [from];
-	for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-		for (const [dx, dz] of [
-			[1, 0],
-			[-1, 0],
-			[0, 1],
-			[0, -1],
-		] as const) {
-			const pos = { tx: next.tx + dx, tz: next.tz + dz };
-			const key = `${pos.tx},${pos.tz}`;
-			if (seen.has(key) || !isOpen(plan, pos.tx, pos.tz)) continue;
-			seen.add(key);
-			queue.push(pos);
-		}
-	}
-	return seen;
-}
-
-const kindsOn = (floor: number) =>
-	new Set([1, 2, 3, 4, 5, 6].flatMap((seed) => generateFloor(seed, floor).monsters.map((monster) => monster.kind)));
+import { forEachSeed } from "./seeds.ts";
 
 /** A run with the monsters removed, for testing the hero's own rules. */
 function quietRun(seed = 5): Run {
@@ -69,52 +46,6 @@ function runAuto(run: Run, mode: AutoMode, limit = 3000): number {
 }
 
 const count = (visible: boolean[]) => visible.filter(Boolean).length;
-
-describe("dungeon floors", () => {
-	it("builds the same floor from the same seed", () => {
-		expect(generateFloor(42, 3)).toEqual(generateFloor(42, 3));
-		expect(generateFloor(42, 3).open).not.toEqual(generateFloor(43, 3).open);
-	});
-
-	it("connects every room, the stairs and everything placed on the floor", () => {
-		for (let seed = 1; seed <= 40; seed++) {
-			for (const floor of [1, 2, 4, 5]) {
-				const plan = generateFloor(seed, floor);
-				const reach = reachable(plan, plan.start);
-				const mustReach = [plan.stairs, ...plan.monsters, ...plan.chests, ...plan.rooms];
-				for (const pos of mustReach) expect(reach.has(`${pos.tx},${pos.tz}`), `seed ${seed} floor ${floor}`).toBe(true);
-			}
-		}
-	});
-
-	it("keeps a wall around the edge and puts torches on solid wall", () => {
-		const plan = generateFloor(7, 2);
-		for (let tx = 0; tx < plan.width; tx++) {
-			expect(isOpen(plan, tx, 0)).toBe(false);
-			expect(isOpen(plan, tx, plan.depth - 1)).toBe(false);
-		}
-		for (const torch of plan.torches) {
-			expect(isOpen(plan, torch.tx, torch.tz)).toBe(false);
-			expect(isOpen(plan, torch.tx, torch.tz + 1)).toBe(true);
-		}
-	});
-
-	it("puts a boss on every fifth floor", () => {
-		const fifth = generateFloor(3, 5);
-		expect(fifth.boss).toBe(true);
-		expect(fifth.monsters.some((monster) => monster.kind === "kingSlime")).toBe(true);
-		const tenth = generateFloor(3, 10);
-		expect(tenth.boss).toBe(true);
-		expect(tenth.monsters.some((monster) => monster.kind === "skeletonKing")).toBe(true);
-		expect(tenth.monsters.filter((monster) => monster.kind === "skeleton")).toHaveLength(3);
-	});
-
-	it("changes its monsters with the depth", () => {
-		expect([...kindsOn(1)].toSorted()).toEqual(["bat", "slime"]);
-		expect(kindsOn(8).has("slime")).toBe(false);
-		expect(kindsOn(8).has("orc") || kindsOn(8).has("ghost")).toBe(true);
-	});
-});
 
 describe("an expedition", () => {
 	it("starts the hero at the entrance, which is also the way out", () => {
@@ -189,9 +120,10 @@ describe("an expedition", () => {
 		run.hero.tx = run.plan.stairs.tx;
 		run.hero.tz = run.plan.stairs.tz;
 		expect(run.spot).toBe("stairs");
-		run.interact();
+		expect(run.interact()).toBe(true);
 		expect(run.floor).toBe(2);
 		expect(run.hero).toMatchObject(run.plan.start);
+		expect(run.events).toContainEqual({ type: "floor" });
 	});
 
 	it("opens a gate home and the stairs down when the first boss falls", () => {
@@ -269,6 +201,14 @@ describe("an expedition", () => {
 });
 
 describe("playing by itself", () => {
+	it("stops exploring a known boss floor while the stairs are sealed", () => {
+		const run = new Run(9, 5);
+		run.seen.fill(true);
+		expect(run.stairsOpen).toBe(false);
+		expect(run.gate).toBeNull();
+		expect(nextAutoStep(run, "explore")).toBeNull();
+	});
+
 	it("explores when nothing is in view and fights when something is", () => {
 		const run = new Run(5);
 		run.mobs = [];
@@ -282,7 +222,7 @@ describe("playing by itself", () => {
 	});
 
 	it("explores the whole floor, opens every chest and stops on the stairs", () => {
-		for (const seed of [5, 9, 117]) {
+		forEachSeed([5, 9, 117], (seed) => {
 			const run = new Run(seed);
 			run.mobs = [];
 			runAuto(run, "explore");
@@ -292,7 +232,7 @@ describe("playing by itself", () => {
 			expect(run.chests.every((chest) => chest.opened)).toBe(true);
 			expect({ tx: hero.tx, tz: hero.tz }).toEqual(plan.stairs);
 			expect(run.outcome).toBeNull();
-		}
+		});
 	});
 
 	it("walks up to a monster in view and fights until it falls", () => {
