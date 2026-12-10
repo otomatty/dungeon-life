@@ -71,7 +71,7 @@ const FACINGS: readonly Facing[] = ["up", "down", "left", "right"];
  * only over tiles that can be passed. A goal itself need not be passable: stepping into a monster
  * strikes it, stepping into a chest opens it. Null when no goal can be reached.
  */
-function stepTowards(
+export function stepTowards(
 	run: Run,
 	isGoal: (tx: number, tz: number) => boolean,
 	passable: (tx: number, tz: number) => boolean,
