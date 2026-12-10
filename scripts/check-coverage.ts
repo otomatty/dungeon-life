@@ -5,14 +5,14 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 
 // 基準は 2026-12-10 に istanbul で測った値の小数点以下を切り捨てたもの。
-// 計算: 文 738/816 (90.44%)、分岐 391/463 (84.45%)、関数 144/155 (92.90%)、行 613/670 (91.49%)。
-// 描画と UI: 文 0/1985、分岐 0/699、関数 0/267、行 0/1812 (すべて 0%)。
-// 基準は下げない。計算はテストを足したら上げる(#11)。描画と UI はブラウザのテストが入ったら上げる(#13)。
+// 計算: 文 948/953 (99.48%)、分岐 541/558 (96.95%)、関数 183/183 (100.00%)、行 791/792 (99.87%)。
+// 描画と UI: 文 0/1880、分岐 0/614、関数 0/254、行 0/1718 (すべて 0%)。
+// 計算の基準はテストを足したら上げる。基準は下げない。描画と UI はブラウザのテストが入ったら上げる(#13)。
 const LOGIC_MINIMUM = {
-	statements: 90,
-	branches: 84,
-	functions: 92,
-	lines: 91,
+	statements: 99,
+	branches: 96,
+	functions: 100,
+	lines: 99,
 };
 const RENDERING_MINIMUM = {
 	statements: 0,
@@ -37,7 +37,6 @@ const RENDERING_FILES = [
 	"src/client/game/terrain.ts",
 	"src/client/game/texture.ts",
 	"src/client/main.ts",
-	"src/client/save/SaveClient.ts",
 	"src/client/screen.ts",
 	"src/client/ui.ts",
 ];

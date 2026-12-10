@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { autoModeFor, enemiesInView, nextAutoStep, type AutoMode } from "../src/client/game/dungeon/auto.ts";
+import { AutoPlay, autoModeFor, enemiesInView, nextAutoStep, type AutoMode } from "../src/client/game/dungeon/auto.ts";
 import { DUNGEON, MOBS } from "../src/client/game/dungeon/content.ts";
 import { generateFloor, isOpen, type FloorPlan } from "../src/client/game/dungeon/floor.ts";
 import { visibleTiles } from "../src/client/game/dungeon/sight.ts";
@@ -261,6 +261,109 @@ describe("playing by itself", () => {
 		run.step("down");
 		// Touching it wakes it: now there is something to fight.
 		expect(autoModeFor(run)).toBe("attack");
+	});
+});
+
+describe("stopping automatic play", () => {
+	it("stops exploring before taking another turn when an enemy comes into view", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		auto.updateControls(autoModeFor(run), true, false);
+		const { hero } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 1, hp: 5, maxHp: 5, attack: 1, awake: true, energy: 0 },
+		];
+		expect(auto.takeTurn(run, autoModeFor(run))).toEqual({ acted: false, reason: "enemy" });
+		expect(auto.mode).toBeNull();
+		expect(run.turn).toBe(0);
+	});
+
+	it("finishes the last attack then comes to a silent stop before the next turn", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		const { hero } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 1, hp: 1, maxHp: 1, attack: 1, awake: true, energy: 0 },
+		];
+		const offered = autoModeFor(run);
+		auto.updateControls(offered, true, false);
+		expect(auto.takeTurn(run, offered)).toEqual({ acted: true, reason: null });
+		expect(run.mobs).toHaveLength(0);
+		expect(auto.mode).toBe("attack");
+		expect(auto.takeTurn(run, autoModeFor(run))).toEqual({ acted: false, reason: "noEnemies" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("reports finished exploration after getting to the stairs", () => {
+		const run = quietRun();
+		run.seen.fill(true);
+		run.chests = [];
+		Object.assign(run.hero, run.plan.stairs);
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, false);
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: "explored" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("stops silently when an enemy is seen but cannot be reached", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		const { hero, plan } = run;
+		run.mobs = [
+			{ id: 99, kind: "slime", tx: hero.tx, tz: hero.tz + 2, hp: 5, maxHp: 5, attack: 1, awake: true, energy: 0 },
+		];
+		// Leave sight intact while cutting off all paths out of the current tile.
+		run.plan = { ...plan, open: plan.open.map((_, index) => index === hero.tz * plan.width + hero.tx) };
+		const offered = autoModeFor(run);
+		expect(offered).toBe("attack");
+		auto.updateControls(offered, true, false);
+		expect(auto.takeTurn(run, offered)).toEqual({ acted: false, reason: "unreachable" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("stops if the proposed step fails to take a turn", () => {
+		const run = quietRun();
+		const auto = new AutoPlay();
+		run.outcome = "escaped";
+		expect(nextAutoStep(run, "explore")).not.toBeNull();
+		auto.updateControls("explore", true, false);
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: "blocked" });
+		expect(auto.mode).toBeNull();
+	});
+
+	it("only stops at the crossing below 30 percent HP", () => {
+		const auto = new AutoPlay();
+		expect(auto.checkHealth(30, 29, 100)).toBeNull();
+		auto.updateControls("attack", true, false);
+		expect(auto.checkHealth(29, 28, 100)).toBeNull();
+		expect(auto.checkHealth(31, 30, 100)).toBeNull();
+		expect(auto.mode).toBe("attack");
+		expect(auto.checkHealth(30, 29, 100)).toBe("lowHp");
+		expect(auto.mode).toBeNull();
+	});
+
+	it("hands control back to the player on manual input or on a new floor", () => {
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, true);
+		expect(auto.mode).toBeNull();
+		auto.updateControls("explore", true, false);
+		auto.updateControls("explore", false, true);
+		expect(auto.mode).toBeNull();
+
+		auto.updateControls("explore", true, false);
+		auto.enterFloor();
+		expect(auto.mode).toBeNull();
+		const run = quietRun();
+		expect(auto.takeTurn(run, "explore")).toEqual({ acted: false, reason: null });
+	});
+
+	it("toggles off with the large button even if the offered mode has changed", () => {
+		const auto = new AutoPlay();
+		auto.updateControls("explore", true, false);
+		auto.updateControls("attack", false, false);
+		expect(auto.mode).toBe("explore");
+		auto.updateControls("attack", true, false);
+		expect(auto.mode).toBeNull();
 	});
 });
 

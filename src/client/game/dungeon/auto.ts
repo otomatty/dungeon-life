@@ -3,7 +3,7 @@ import { isOpen, type Pos } from "./floor.ts";
 import { DIRECTIONS, type Mob, type Run } from "./run.ts";
 
 // Playing by itself: one press makes the hero keep fighting, or keep exploring, turn after turn.
-// This module only chooses the next step. It has no rendering dependencies, so it can be unit-tested.
+// This module chooses the next step and when to stop, without relying on rendering.
 
 /** What the hero does by themselves: fight while a monster is in view, explore otherwise. */
 export type AutoMode = "attack" | "explore";
@@ -15,6 +15,53 @@ export function enemiesInView(run: Run): Mob[] {
 
 export function autoModeFor(run: Run): AutoMode {
 	return enemiesInView(run).length > 0 ? "attack" : "explore";
+}
+
+/** Acting by themselves, the hero stops when their health drops below this share of the full amount. */
+const AUTO_STOP_HP = 0.3;
+
+export type AutoStopReason = "enemy" | "noEnemies" | "explored" | "unreachable" | "blocked" | "lowHp";
+
+type AutoTurnResult = { acted: true; reason: null } | { acted: false; reason: Exclude<AutoStopReason, "lowHp"> | null };
+
+export class AutoPlay {
+	private active: AutoMode | null = null;
+
+	get mode(): AutoMode | null {
+		return this.active;
+	}
+
+	updateControls(offered: AutoMode, main: boolean, manual: boolean) {
+		if (main) this.active = this.active === null ? offered : null;
+		if (manual) this.active = null;
+	}
+
+	enterFloor() {
+		this.active = null;
+	}
+
+	/** Uses the mode offered at the start of the frame, before any turn is taken. */
+	takeTurn(run: Run, offered: AutoMode): AutoTurnResult {
+		const active = this.active;
+		if (active === null) return { acted: false, reason: null };
+		if (active !== offered) {
+			this.active = null;
+			return { acted: false, reason: offered === "attack" ? "enemy" : "noEnemies" };
+		}
+		const facing = nextAutoStep(run, active);
+		if (facing !== null && run.step(facing)) return { acted: true, reason: null };
+		this.active = null;
+		return { acted: false, reason: facing === null ? (active === "explore" ? "explored" : "unreachable") : "blocked" };
+	}
+
+	checkHealth(hpBefore: number, hp: number, maxHp: number): "lowHp" | null {
+		const low = maxHp * AUTO_STOP_HP;
+		if (this.active !== null && hpBefore >= low && hp < low) {
+			this.active = null;
+			return "lowHp";
+		}
+		return null;
+	}
 }
 
 const FACINGS: readonly Facing[] = ["up", "down", "left", "right"];

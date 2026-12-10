@@ -325,7 +325,8 @@ src/
         content.ts     魔物・道具の定義と強さの式(描画に依存しない)
         floor.ts       階の自動生成(描画に依存しない)
         run.ts         探索のルール: ターンの進行、戦闘、満腹度と灯り(描画に依存しない)
-        auto.ts        自動の探索と攻撃: 次の 1 歩を決める(描画に依存しない)
+        auto.ts        自動の探索と攻撃: 次の 1 歩と止まる条件(描画に依存しない)
+        stepInput.ts   迷宮の方向入力の持ち越しと押しっぱなしの繰り返し(描画に依存しない)
         sight.ts       見える範囲の決め方: 部屋は丸ごと、通路はとなりだけ(描画に依存しない)
         DungeonView.ts 迷宮の表示(床・壁・松明・魔物・宝箱)
       random.ts      種から決まる乱数
@@ -344,8 +345,9 @@ src/
       post.ts        ぼかし・ブルーム・色調整などの画面効果
       wander.ts      住人が持ち場のまわりを歩き回る動き(描画に依存しない)
       input.ts       キーボードと、スマートフォンの方向パッド・A ボタン
+      inputState.ts  キーと方向パッドの入力状態(描画に依存しない)
       content.ts     会話などの文章
-    save/SaveClient.ts  セーブの読み書き
+    save/SaveClient.ts  サーバーへのセーブと端末への保存(描画に依存しない)
   worker/            Cloudflare Workers で動く API(Hono)
   shared/            クライアントと API の両方が使う型と検証
 migrations/          D1 のテーブル定義

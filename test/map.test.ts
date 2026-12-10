@@ -3,6 +3,7 @@ import { CONVERSATIONS } from "../src/client/game/content.ts";
 import { createRandom } from "../src/client/game/random.ts";
 import { Wanderer } from "../src/client/game/wander.ts";
 import {
+	bumpsIntoResident,
 	CAMPFIRE,
 	canStandAt,
 	DUNGEON_ENTRANCE,
@@ -179,6 +180,23 @@ describe("collision", () => {
 	});
 });
 
+describe("collision with a townsperson", () => {
+	const resident = { x: 0, z: 0 };
+	const close = { x: 0, z: 0.4 };
+	const far = { x: 0, z: 0.8 };
+
+	it("blocks approaching within the resident's space, even from inside it", () => {
+		expect(bumpsIntoResident(far, close, resident)).toBe(true);
+		expect(bumpsIntoResident(close, { x: 0, z: 0.2 }, resident)).toBe(true);
+	});
+
+	it("allows approaching to the boundary, holding the same distance, or moving away", () => {
+		expect(bumpsIntoResident(far, { x: 0, z: 0.6 }, resident)).toBe(false);
+		expect(bumpsIntoResident(close, { x: 0.4, z: 0 }, resident)).toBe(false);
+		expect(bumpsIntoResident(close, { x: 0, z: 0.5 }, resident)).toBe(false);
+	});
+});
+
 describe("height", () => {
 	it("returns zero height for coordinates outside the map", () => {
 		for (const [tx, tz] of [
@@ -206,6 +224,14 @@ describe("height", () => {
 		expect(heightAt(end.x, end.z)).toBe(3);
 		// The street runs along row 6 and 7; the houses stop the hero there.
 		expect(end.z).toBeLessThan(tileCenter(20, 7).z + 0.5);
+	});
+
+	it("takes the hero back down the stairs to the meadow", () => {
+		const street = walk(PLAYER_START, 0, -0.08, 400);
+		const end = walk(street, 0, 0.08, 400);
+		expect(heightAt(street.x, street.z)).toBe(3);
+		expect(heightAt(end.x, end.z)).toBe(0);
+		expect(end.z).toBeGreaterThan(PLAYER_START.z);
 	});
 
 	it("stops the hero at the foot of a terrace wall", () => {
