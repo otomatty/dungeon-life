@@ -282,7 +282,7 @@ bun x playwright install chromium
 
 `bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
 コミット前に Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行います。
-GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test:coverage`(ブラウザのテスト用に Chromium を入れてから)、`bun run build` を実行します。
+GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test:coverage`(ブラウザのテスト用に Chromium を入れてから)、`bun run autoplay --seeds 100`、`bun run build` を実行します。
 
 ## コマンド
 
@@ -295,6 +295,7 @@ GitHub Actions はプルリクエストと `main` への push で `bun run check
 | `bun run test:browser`          | ブラウザ(Chromium)のテストだけ(`test/browser/`)                         |
 | `bun run e2e`                   | 通しのテスト(実際のブラウザで町から迷宮まで遊ぶ。`e2e/`)                |
 | `bun run test:coverage`         | テストとカバレッジ。区分の基準を下回ると失敗する                        |
+| `bun run autoplay`              | 迷宮の自動プレイと集計。[使い方と記録](docs/autoplay.md)                |
 | `bun run format`                | 整形                                                                    |
 | `bun run build`                 | 本番ビルド                                                              |
 | `bun run deploy`                | Cloudflare へデプロイ                                                   |
@@ -320,6 +321,7 @@ CLAUDE.md            Claude Code 向けの手引き(AGENTS.md を読み込む)
 .claude/
   settings.json      Claude Code の操作権限
 .github/workflows/ci.yml  GitHub Actions の検査・テスト・ビルド
+.github/workflows/autoplay.yml  自動プレイの難易度集計(手動・定期実行)
 .vite-hooks/
   pre-commit         コミット前フック
 src/
@@ -338,6 +340,8 @@ src/
         floor.ts       階の自動生成(描画に依存しない)
         run.ts         探索のルール: ターンの進行、戦闘、満腹度と灯り(描画に依存しない)
         auto.ts        自動の探索と攻撃: 次の 1 歩と止まる条件(描画に依存しない)
+        autoplay.ts    迷宮を画面なしで最後まで遊ばせる
+        autoplayStats.ts  自動プレイの結果を集計して Markdown にする
         stepInput.ts   迷宮の方向入力の持ち越しと押しっぱなしの繰り返し(描画に依存しない)
         sight.ts       見える範囲の決め方: 部屋は丸ごと、通路はとなりだけ(描画に依存しない)
         DungeonView.ts 迷宮の表示(床・壁・松明・魔物・宝箱)
@@ -363,8 +367,10 @@ src/
   worker/            Cloudflare Workers で動く API(Hono)
   shared/            クライアントと API の両方が使う型と検証
 migrations/          D1 のテーブル定義
+docs/autoplay.md     自動プレイの使い方と難易度の記録
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
+  autoplay.ts        種を指定して迷宮の自動プレイをまとめて実行する
   check-coverage.ts       カバレッジを区分の基準と照らし、下回ったら失敗にする
   check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ

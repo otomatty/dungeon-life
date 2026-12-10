@@ -74,6 +74,11 @@ CI は `bun run test:coverage` を使う。
 
 整形の指摘は `bun run format` で直す。
 
+### 迷宮の自動プレイ
+
+迷宮のルールや階の作り方を変えたら `bun run autoplay` を回し、異常を 0 件にする。種を選んで異常を避けない。
+難易度の数字は [docs/autoplay.md](docs/autoplay.md) に記録する。CI は 100 種で異常だけを見る。
+
 コミット前フックは Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行う。
 `--no-verify` でフックを飛ばさない。CI は `bun run check` で同じ検査を全体に掛け、`bun run test:coverage` とビルドも実行する。
 
@@ -139,6 +144,7 @@ CI は `bun run test:coverage` を使う。
   NaN になって、実機の GPU では真っ黒な斑点になる(ソフトウェア描画では起きないので、手元の確認では見えない)。
   `post.ts` はコントラストの直後に `BlackFloorEffect` で 0 に切り上げている。効果を足す・並べ替えるときは崩さない。
 - **自動の探索と攻撃は `dungeon/auto.ts` が次の 1 歩と止まる条件を決める。** `Game.ts` は止まった理由に応じて知らせを出す。
+- **`dungeon/autoplay.ts` は画面なしで迷宮を最後まで遊ばせる。** ゲーム本体からは import しない。
 - **カメラは回転しない。** スプライトは常に南(+z)を向いた板なので、カメラを回すなら全スプライトの向きを更新する仕組みが要る。
 - **`map.ts` は描画に依存させない。** three.js や DOM を import しない(テストが Workers ランタイムで動くため)。
 - **セーブデータの形は `src/shared/save.ts` だけで決める。** クライアントも API も `parseSaveData` で検証する。
