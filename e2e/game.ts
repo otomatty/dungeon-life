@@ -179,7 +179,7 @@ export async function waitUntilStill(page: Page, frames = 8): Promise<{ x: numbe
 				last = now;
 				return still;
 			},
-			{ timeout: 30_000, intervals: [0] },
+			{ timeout: 120_000, intervals: [0] },
 		)
 		.toBeGreaterThanOrEqual(frames);
 	return last;
@@ -189,7 +189,7 @@ export async function waitUntilStill(page: Page, frames = 8): Promise<{ x: numbe
  * 迷宮で Space を押す。迷宮は 1 手のあとの待ち(数コマ)のあいだ、押された Space を捨てる。
  * 遅い環境では待ちが長く、押しても効かないことがあるので、`done()` が真になるまで押し直す。
  */
-async function pressSpaceUntil(page: Page, done: () => Promise<boolean>, timeout = 60_000): Promise<void> {
+async function pressSpaceUntil(page: Page, done: () => Promise<boolean>, timeout = 120_000): Promise<void> {
 	await pressUntil(page, done, () => page.keyboard.press("Space"), timeout);
 }
 
@@ -202,24 +202,30 @@ async function pressUntil(
 	page: Page,
 	done: () => Promise<boolean>,
 	press: () => Promise<void>,
-	timeout = 60_000,
+	timeout = 120_000,
+	settleFrames = 5,
 ): Promise<void> {
 	await expect(async () => {
 		if (await done()) return;
 		await press();
-		await waitForFrames(page, 5);
+		await waitForFrames(page, settleFrames);
 		expect(await done(), `押し直しても ${timeout} ミリ秒のあいだ、期待した状態にならなかった。`).toBe(true);
 	}).toPass({ timeout, intervals: [0] });
 }
 
-/** 会話が表示されているあいだだけ Space を押し、閉じるまで続ける(閉じたあとに押すと、住人の前なので会話を開き直す)。 */
+/**
+ * 会話が表示されているあいだだけ Space を押し、閉じるまで続ける(閉じたあとに押すと、住人の前なので会話を開き直す)。
+ * 町は Space を毎コマ読み、待ちのあいだに捨てることがないので、押したあとは 2 コマ待てば画面に出る。
+ * CI の町は毎秒 1 コマ前後で、数行の会話は 6 回前後押すので、時間切れは毎秒 1 コマでも足りる 120 秒にする。
+ */
 export async function closeDialogue(page: Page): Promise<void> {
 	const open = (): Promise<boolean> => ui.dialogue(page).isVisible();
 	await pressUntil(
 		page,
 		async () => !(await open()),
 		() => page.keyboard.press("Space"),
-		20_000,
+		120_000,
+		2,
 	);
 }
 
@@ -266,7 +272,7 @@ export async function waitUntilTurnSettles(page: Page, frames = 12): Promise<num
 				last = now;
 				return still;
 			},
-			{ timeout: 60_000, intervals: [0] },
+			{ timeout: 120_000, intervals: [0] },
 		)
 		.toBeGreaterThanOrEqual(frames);
 	return last;
