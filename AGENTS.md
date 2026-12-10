@@ -9,6 +9,7 @@
 ## 使う道具
 
 - パッケージ管理は **Bun**(`bun add`、`bun install`、`bun run <script>`)。npm / pnpm / yarn は使わない。
+- Node.js の版は `.node-version`、Bun の版は `package.json` の `packageManager` で決める。
 - Cloudflare の操作は **cf CLI** と `cloudflare.config.ts`。Wrangler と `wrangler.jsonc` は追加しない。
   - コマンドは記憶に頼らず `cf cli search "<やりたいこと>"` で探し、`--help` と `--dry-run` で確かめる。
 - ビルド・整形・リント・テストは **Vite+**(`vp`)。ESLint や Prettier は追加しない。

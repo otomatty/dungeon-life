@@ -245,8 +245,8 @@ bun run import-kit <hd2d_roguelike_complete_kit> [hd2d_ui_and_dungeons_addon] [h
 | ビルド・検査・テスト | Vite+(Vite / Oxlint / Oxfmt / Vitest)  |
 | Cloudflare の操作    | cf CLI(`cloudflare.config.ts`)         |
 
-`cf` は Node.js 22.18 以上で動きます(Bun では動きません)。
-Bun は依存関係の管理とスクリプトの起動に使い、`cf` 自体は Node.js が実行します。
+`cf` の実行には `.node-version` に書かれた Node.js 24 を使います。
+依存関係の管理とスクリプトの起動には `package.json` の `packageManager` に書かれた Bun を使います。
 
 ## はじめかた
 
@@ -255,6 +255,19 @@ bun install
 bun run db:local   # ローカルの D1 にテーブルを作る(初回と、migrations を足したとき)
 bun run dev        # http://localhost:5173/
 ```
+
+### Claude Code のクラウド環境
+
+環境の設定画面で、Setup script に `scripts/cloud-setup.sh` の中身を貼り付けます。
+ネットワーク設定で「パッケージマネージャーを許可」を有効にします。
+
+スクリプトは Node.js 24 を用意し、`bun install --frozen-lockfile` で依存パッケージを入れます。
+スクリプトや許可ホストを変えたときと、保存された環境の期限が切れたときに、環境が作り直されます(期限は下の公式資料を参照)。
+
+`bun.lock` を変えたあとは、保存された `node_modules` が古いことがあるので、
+`bun install --frozen-lockfile` を実行します。
+
+出典: [Claude Code のクラウド環境(公式資料)](https://code.claude.com/docs/en/cloud-environments)
 
 ## コマンド
 
@@ -283,6 +296,10 @@ bun run dev        # http://localhost:5173/
 ## ディレクトリ構成
 
 ```
+.node-version        開発に使う Node.js の版
+CLAUDE.md            Claude Code 向けの手引き(AGENTS.md を読み込む)
+.claude/
+  settings.json      Claude Code の操作権限
 src/
   client/            ブラウザで動くゲーム本体
     main.ts          起動処理
@@ -324,6 +341,7 @@ src/
 migrations/          D1 のテーブル定義
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
+  cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
 test/                テスト
 ```
