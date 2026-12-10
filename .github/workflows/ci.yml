@@ -1,4 +1,4 @@
-# 通しのテスト (#14)、自動プレイ (#15)、JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
+# 自動プレイ (#15)、JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
 # 失敗時の成果物は、それを生成する手順を追加する各 issue で足す。
 name: CI
 
@@ -20,7 +20,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,3 +42,13 @@ jobs:
       - run: bun x playwright install --with-deps chromium
       - run: bun run test:coverage
       - run: bun run build
+      # 通しのテスト(#14)。開発サーバーを起動して、実際のブラウザーで町から迷宮まで遊ぶ。
+      - run: bun run e2e
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7

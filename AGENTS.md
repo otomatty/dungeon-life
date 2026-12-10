@@ -41,6 +41,22 @@ bun run test
 - WebGL は GPU のない環境でも動くよう、`vitest.config.ts` でソフトウェア描画の起動引数を渡している。
 - 型は `test/browser` を DOM の型で検査する(`tsconfig.client.json`)。`test/` の残りは Workers の型。
 
+通しのテスト(#14)は `e2e/*.spec.ts` に置く。実際のブラウザ(Chromium、ソフトウェア描画)で開発サーバーを動かし、
+町から迷宮までを遊ぶ。設定は `playwright.config.ts`(`webServer` が `bun run db:local` と `bun run dev` を起動する)。
+動かすには `bun run e2e`。Vitest は `e2e/` を拾わず、Playwright は `test/` を拾わない。書き方の決まり:
+
+- 共通の道具は `e2e/game.ts`(ページを開く `openGame`、セーブで主人公を置く `makeSave`、画面から手数や位置を読む関数)、
+  `test` は `e2e/fixtures.ts` のものを使う。
+- 待つときは時間でなく画面の状態を待つ(`expect(...).toHaveText`、`expect.poll`)。ソフトウェア描画は遅い。
+- 迷宮に入るテストは、`?seed=` と `?floor=` で種と階を固定する。運に左右される筋書きは、種と階を選んで毎回同じにする。
+- コンソールに `console.error` や `pageerror` が出たら、fixture がテストを失敗にする。
+  無害と分かったものだけ、理由を書いて `KNOWN_HARMLESS` に足す。まとめて握りつぶさない。
+- 長い距離は歩かない。`openGame` の `save` で主人公を入口や住人の前に置く。`src/` に出しているのは、主人公の位置を
+  読むための `body` の `data-player-x` / `data-player-z` だけで、テスト専用の裏口は作らない。
+- 失敗したときは `test-results/` に画面の画像が残る。CI は失敗したときだけ `test-results/` と `playwright-report/` を成果物にする。
+- ソフトウェア描画では出ない不具合がある(実機の GPU でだけ黒くつぶれたことがある)。実機の確認は #38 で行う。
+- 「住民に段取りを教える → 働く → 売る → 建てる」は #72 のコードができたら足す。
+
 不具合を直すときは、先に再現するテストを書き、失敗することを確かめてから直す。
 多数の種を回すテストは `test/seeds.ts` の `forEachSeed` を使う。
 
@@ -133,6 +149,7 @@ CI は `bun run test:coverage` を使う。
 | `tsconfig.client.json` | `src/client`, `src/shared`, `test/browser`                | DOM                |
 | `tsconfig.worker.json` | `src/worker`, `src/shared`, `test`(`test/browser` を除く) | Workers ランタイム |
 | `tsconfig.node.json`   | `scripts`, 設定ファイル                                   | Node.js            |
+| `tsconfig.e2e.json`    | `e2e`, `playwright.config.ts`                             | DOM + Node.js      |
 
 `src/shared` は両方から読まれるので、DOM にも Workers にも依存させない。
 
