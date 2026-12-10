@@ -269,6 +269,12 @@ bun run dev        # http://localhost:5173/
 
 出典: [Claude Code のクラウド環境(公式資料)](https://code.claude.com/docs/en/cloud-environments)
 
+### コミット前フックと CI
+
+`bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
+コミット前に、ステージしたファイルの整形・リント、全体の型チェック、無効化コメントの検査を行います。
+GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test`、`bun run build` を実行します。
+
 ## コマンド
 
 | コマンド                        | 内容                                                                    |
@@ -300,6 +306,9 @@ bun run dev        # http://localhost:5173/
 CLAUDE.md            Claude Code 向けの手引き(AGENTS.md を読み込む)
 .claude/
   settings.json      Claude Code の操作権限
+.github/workflows/ci.yml  GitHub Actions の検査・テスト・ビルド
+.vite-hooks/
+  pre-commit         コミット前フック
 src/
   client/            ブラウザで動くゲーム本体
     main.ts          起動処理

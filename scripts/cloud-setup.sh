@@ -50,6 +50,7 @@ else
 fi
 
 # 依存パッケージのインストールは各試行に時間の上限を設ける。
+# Git の作業コピーでは、依存のインストール時に prepare が Vite+ のフックを設定する。
 if ! timeout --kill-after=2s 75s bun install --frozen-lockfile; then
 	log_failure 'bun install --frozen-lockfile に失敗しました。もう一度試します。'
 	if ! timeout --kill-after=2s 75s bun install --frozen-lockfile; then

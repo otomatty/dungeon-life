@@ -1,13 +1,20 @@
-import { cloudflare } from "@cloudflare/vite-plugin";
-import { defineConfig } from "vite-plus";
+import { defineConfig, lazyPlugins } from "vite-plus";
 
 export default defineConfig({
-	plugins: [cloudflare()],
+	plugins:
+		lazyPlugins(async () => {
+			const { cloudflare } = await import("@cloudflare/vite-plugin");
+			return [cloudflare()];
+		}) ?? [],
 	build: {
 		// The game ships as one bundle (three.js included), which is larger than Vite's default warning size.
 		chunkSizeWarningLimit: 800,
 	},
 	fmt: { useTabs: true, printWidth: 120 },
+	staged: {
+		"*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}": ["vp fmt", "vp lint --deny-warnings"],
+		"*.{css,html,json,jsonc,md,yaml,yml}": "vp fmt",
+	},
 	lint: {
 		plugins: ["typescript", "unicorn", "oxc", "import", "promise", "vitest"],
 		categories: { correctness: "error", suspicious: "error", perf: "error", pedantic: "error" },

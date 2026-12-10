@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# 初回のリントに必要な Workers の型定義を用意する。
+if [ ! -f .cloudflare/types/index.d.ts ]; then
+	cf workers types
+fi
+
+vp staged
+bun run typecheck
+bun run lint:comments

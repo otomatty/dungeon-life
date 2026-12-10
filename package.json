@@ -3,6 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
+		"prepare": "vp config --no-agent",
 		"dev": "cf dev",
 		"build": "cf build",
 		"deploy": "cf deploy",
