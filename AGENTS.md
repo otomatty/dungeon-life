@@ -21,6 +21,26 @@ bun run check   # 型チェック + 整形チェック + リント + 無効化�
 bun run test
 ```
 
+テストは 2 種類ある。どちらも `bun run test` で動く。
+
+| 置き場所                       | 動く場所                                                                          | 書くもの                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `test/*.test.ts`               | Workers ランタイム(プロジェクト `workers`)                                        | 描画と DOM に依存しない計算(段取り・迷宮・セーブ・API など)                  |
+| `test/browser/*.test.ts`       | Chromium(プロジェクト `browser`)                                                  | DOM に依存する画面の部品(`ui.ts`・`input.ts`・`cameraPanel.ts`・`screen.ts`) |
+| `test/browser/touch/*.test.ts` | Chromium を指で触る端末(縦持ちのスマートフォン)として動かす(プロジェクト `touch`) | 縦に持った端末だけで起きること(ページを回す、タッチ用の部品)                 |
+
+- 計算のテストは `test/` に書く。DOM や three.js を import したくなったら、ブラウザのテストに書く。
+- ブラウザのテストは `test/browser/page.ts` の `usePage()` を呼ぶと、テストごとに `index.html` の `<body>` と
+  `src/client/style.css` を本物と同じに作り直す。部品が `window` に登録したリスナーも、テストごとに外す。
+  画面に出ているもの(文字・`hidden`・クラス・押せるか)で確かめ、内部の変数はのぞかない。
+- 時間で進むもの(トースト、数字が浮く表示)は `vi.useFakeTimers()` で進め、`setTimeout` で待たない。
+- 動かすには `bun run test:browser`(ブラウザ側だけ)、`bun run test:workers`(Workers 側だけ)。
+  手元で初めて動かすときは `bun x playwright install chromium` でブラウザを入れる。
+- Playwright の版は `package.json` で厳密に固定している。版ごとに対応する Chromium が決まっていて、
+  版を上げたら CI や手元のブラウザも入れ直しになるため、上げるときは `bun x playwright install` をやり直す。
+- WebGL は GPU のない環境でも動くよう、`vitest.config.ts` でソフトウェア描画の起動引数を渡している。
+- 型は `test/browser` を DOM の型で検査する(`tsconfig.client.json`)。`test/` の残りは Workers の型。
+
 不具合を直すときは、先に再現するテストを書き、失敗することを確かめてから直す。
 多数の種を回すテストは `test/seeds.ts` の `forEachSeed` を使う。
 
@@ -108,11 +128,11 @@ CI は `bun run test:coverage` を使う。
 
 共通の設定は `tsconfig.base.json` にある。実行環境ごとの設定はこれを読み込み、新しいファイルは置き場所で振り分けられる。
 
-| ファイル               | 対象                               | 使える型           |
-| ---------------------- | ---------------------------------- | ------------------ |
-| `tsconfig.client.json` | `src/client`, `src/shared`         | DOM                |
-| `tsconfig.worker.json` | `src/worker`, `src/shared`, `test` | Workers ランタイム |
-| `tsconfig.node.json`   | `scripts`, 設定ファイル            | Node.js            |
+| ファイル               | 対象                                                      | 使える型           |
+| ---------------------- | --------------------------------------------------------- | ------------------ |
+| `tsconfig.client.json` | `src/client`, `src/shared`, `test/browser`                | DOM                |
+| `tsconfig.worker.json` | `src/worker`, `src/shared`, `test`(`test/browser` を除く) | Workers ランタイム |
+| `tsconfig.node.json`   | `scripts`, 設定ファイル                                   | Node.js            |
 
 `src/shared` は両方から読まれるので、DOM にも Workers にも依存させない。
 

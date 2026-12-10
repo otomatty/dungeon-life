@@ -38,5 +38,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run check
+      # ブラウザのテスト用。Playwright の版は package.json で固定してあり、その版に合う Chromium が入る。
+      - run: bun x playwright install --with-deps chromium
       - run: bun run test:coverage
       - run: bun run build
