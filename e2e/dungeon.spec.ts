@@ -58,7 +58,7 @@ test("holding a key repeats the step and Space waits one turn", async ({ page })
 	// 押した 1 手のあと、しばらく押し続けると繰り返し進む。
 	const held = await holdKeyForTurns(page, "ArrowRight", 3);
 	// 離したあと、Space(待つ)でも 1 手進む。
-	// 繰り返しの残りが出切って手数が止まってから、Space を試す(待ちのあいだの Space は捨てられるので、進むまで押し直す)。
+	// 繰り返しの残りが出切って手数が止まってから、Space を試す(待ちのあいだの Space も覚えられて次の 1 手になるので、1 回押して手数が進むのを待つ)。
 	const settled = await waitUntilTurnSettles(page);
 	expect(settled).toBeGreaterThanOrEqual(held);
 	expect(await waitOneTurn(page)).toBe(settled + 1);

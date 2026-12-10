@@ -82,43 +82,135 @@ describe("input state", () => {
 describe("dungeon step input", () => {
 	it("steps once on press and then repeats from 0.35 seconds", () => {
 		const input = new DungeonStepInput();
-		input.update(0.125, up, up);
-		expect(input.consumeStep(false)).toBe("up");
-		input.update(0.125, null, up);
-		expect(input.consumeStep(false)).toBeNull();
-		input.update(0.1, null, up);
-		expect(input.consumeStep(false)).toBe("up");
-		input.update(0.01, null, up);
-		expect(input.consumeStep(false)).toBe("up");
+		input.update(0.125, up, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+		input.update(0.125, null, up, false);
+		expect(input.consume()).toBeNull();
+		input.update(0.1, null, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+		input.update(0.01, null, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
 	});
 
 	it("keeps the latest press until the hero is ready, even if released", () => {
 		const input = new DungeonStepInput();
-		input.update(0.05, up, up);
-		input.update(0.05, right, right);
-		input.update(0.05, null, still);
-		expect(input.consumeStep(false)).toBe("right");
-		expect(input.consumeStep(false)).toBeNull();
+		input.update(0.05, up, up, false);
+		input.update(0.05, right, right, false);
+		input.update(0.05, null, still, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "right" });
+		expect(input.consume()).toBeNull();
 	});
 
 	it("keeps a queued press ahead of a held direction and restarts the delay on release", () => {
 		const input = new DungeonStepInput();
-		input.update(0.125, up, right);
-		input.update(0.25, null, right);
-		expect(input.consumeStep(false)).toBe("up");
-		input.update(0.01, null, still);
-		input.update(0.25, null, right);
-		expect(input.consumeStep(false)).toBeNull();
+		input.update(0.125, up, right, false);
+		input.update(0.25, null, right, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+		input.update(0.01, null, still, false);
+		input.update(0.25, null, right, false);
+		expect(input.consume()).toBeNull();
 	});
 
-	it("discards a queued step for the small button and clears both the step and delay on a new floor", () => {
+	it("lets Space win over a direction in the same frame and leaves no step behind", () => {
 		const input = new DungeonStepInput();
-		input.update(0.2, up, up);
-		expect(input.consumeStep(true)).toBeNull();
-		expect(input.consumeStep(false)).toBeNull();
-		input.update(0.2, null, up);
+		input.update(0.05, up, up, true);
+		expect(input.consume()).toEqual({ kind: "action" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("clears the step, the action and the hold delay on a new floor", () => {
+		const input = new DungeonStepInput();
+		input.update(0.2, up, up, false);
+		input.update(0.2, null, up, false);
 		input.reset();
-		input.update(0.05, null, up);
-		expect(input.consumeStep(false)).toBeNull();
+		input.update(0.05, null, up, false);
+		expect(input.consume()).toBeNull();
+	});
+
+	it("keeps a Space pressed during the pause until the hero can move", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, still, true);
+		input.update(0.05, null, still, false);
+		input.update(0.05, null, still, false);
+		expect(input.consume()).toEqual({ kind: "action" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("remembers only one Space press", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, still, true);
+		input.update(0.05, null, still, true);
+		expect(input.consume()).toEqual({ kind: "action" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("lets the last press win between a direction and Space", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, still, true);
+		input.update(0.05, up, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+		input.update(0.05, right, right, false);
+		input.update(0.05, null, still, true);
+		expect(input.consume()).toEqual({ kind: "action" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("does not replace a remembered Space with a held repeat, and repeats once Space is used", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, up, true);
+		input.update(0.4, null, up, false);
+		expect(input.consume()).toEqual({ kind: "action" });
+		input.update(0.05, null, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+	});
+
+	it("remembers an item press and returns it once", () => {
+		const input = new DungeonStepInput();
+		input.pressItem("bread");
+		input.update(0.05, null, still, false);
+		expect(input.consume()).toEqual({ kind: "item", item: "bread" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("lets later presses replace an item, and an item replace earlier presses", () => {
+		const input = new DungeonStepInput();
+		input.pressItem("bread");
+		input.update(0.05, null, still, true);
+		expect(input.consume()).toEqual({ kind: "action" });
+		input.pressItem("bread");
+		input.update(0.05, up, up, false);
+		expect(input.consume()).toEqual({ kind: "step", facing: "up" });
+		input.update(0.05, null, still, true);
+		input.pressItem("potion");
+		expect(input.consume()).toEqual({ kind: "item", item: "potion" });
+		input.update(0.05, up, up, false);
+		input.pressItem("torch");
+		expect(input.consume()).toEqual({ kind: "item", item: "torch" });
+		expect(input.consume()).toBeNull();
+	});
+
+	it("does not replace an item with a held repeat", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, up, false);
+		input.pressItem("recall");
+		input.update(0.4, null, up, false);
+		expect(input.consume()).toEqual({ kind: "item", item: "recall" });
+	});
+
+	it("forgets a remembered Space, item, step and the hold time on reset", () => {
+		const input = new DungeonStepInput();
+		input.update(0.05, null, still, true);
+		input.reset();
+		expect(input.consume()).toBeNull();
+		input.pressItem("bread");
+		input.reset();
+		expect(input.consume()).toBeNull();
+		input.update(0.05, up, up, false);
+		input.reset();
+		expect(input.consume()).toBeNull();
+		input.update(0.3, null, up, false);
+		input.reset();
+		input.update(0.1, null, up, false);
+		expect(input.consume()).toBeNull();
 	});
 });

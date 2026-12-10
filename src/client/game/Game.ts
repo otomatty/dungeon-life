@@ -441,14 +441,13 @@ export class Game {
 
 	private useItem(item: ItemKind) {
 		const run = this.run;
-		if (run === null || this.turnCooldown > 0) return;
-		const used = run.use(item);
-		this.afterTurn(run);
-		if (used) this.turnCooldown = TURN_SECONDS;
+		if (run !== null) this.stepInput.pressItem(item);
 	}
 
 	/**
 	 * One frame underground: glide the hero to their tile, then take the next turn if one is asked for.
+	 * A press made while the hero is gliding or waiting out the last turn is remembered (the last one only)
+	 * and becomes the next turn.
 	 * `action` is the small button (use what is underfoot, or wait); `main` is the large one, which
 	 * starts or stops the hero fighting or exploring by themselves; `pressed` is a direction that
 	 * was pressed since the last frame.
@@ -476,9 +475,9 @@ export class Game {
 		const spot = run.spot;
 		// The large button offers to fight while a monster is in view and to explore otherwise.
 		const mode = autoModeFor(run);
-		this.auto.updateControls(mode, main, action || this.input.steering);
+		this.auto.updateControls(mode, main, action || pressed !== null || this.input.steering);
 		const active = this.auto.mode;
-		this.stepInput.update(deltaSec, pressed, this.input.getMove());
+		this.stepInput.update(deltaSec, pressed, this.input.getMove(), action);
 		this.ui.setControls({
 			main: {
 				label: active === null ? TEXT.auto[mode] : TEXT.autoRunning[active],
@@ -494,16 +493,20 @@ export class Game {
 		});
 		if (distance <= reach && this.turnCooldown <= 0) {
 			const hpBefore = run.hero.hp;
-			const step = this.stepInput.consumeStep(action);
+			const command = this.stepInput.consume();
 			let acted = false;
-			if (action) {
-				acted = spot === null ? (run.wait(), true) : run.interact();
-			} else if (step === null) {
+			if (command === null) {
 				const result = this.auto.takeTurn(run, mode);
 				acted = result.acted;
 				this.showAutoStop(result.reason, run);
+			} else if (command.kind === "action") {
+				acted = spot === null ? (run.wait(), true) : run.interact();
+			} else if (command.kind === "step") {
+				acted = run.step(command.facing);
 			} else {
-				acted = run.step(step);
+				const used = run.use(command.item);
+				this.afterTurn(run);
+				if (used) this.turnCooldown = TURN_SECONDS;
 			}
 			if (acted) {
 				this.showAutoStop(this.auto.checkHealth(hpBefore, run.hero.hp, run.hero.maxHp), run);
@@ -580,6 +583,7 @@ export class Game {
 
 	/** Back to town: gold is banked (half of it if the hero fell), and the game is saved. */
 	private leaveDungeon(run: Run) {
+		this.stepInput.reset();
 		const { outcome } = run;
 		const kept = outcome === "dead" ? Math.floor(run.hero.gold / 2) : run.hero.gold;
 		this.gold += kept;
