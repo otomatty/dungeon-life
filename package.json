@@ -14,7 +14,8 @@
 		"lint:comments": "bun scripts/check-lint-comments.ts",
 		"format": "vp fmt",
 		"test": "vp test",
-		"typecheck": "cf workers types && tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json"
+		"typecheck": "cf workers types && bun run typecheck:tsc",
+		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json"
 	},
 	"dependencies": {
 		"hono": "^5.0.0",

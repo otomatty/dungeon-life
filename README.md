@@ -272,7 +272,7 @@ bun run dev        # http://localhost:5173/
 ### コミット前フックと CI
 
 `bun install` で Vite+ のコミット前フックが入ります。フックが入っていないときは `bun run vp hooks enable` を実行します。
-コミット前に、ステージしたファイルの整形・リント、全体の型チェック、無効化コメントの検査を行います。
+コミット前に Workers の型定義を更新し、ステージしたファイルの整形・リント、全体の型チェック、インデックス上の無効化コメントの検査を行います。
 GitHub Actions はプルリクエストと `main` への push で `bun run check`、`bun run test`、`bun run build` を実行します。
 
 ## コマンド

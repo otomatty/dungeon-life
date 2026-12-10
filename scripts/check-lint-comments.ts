@@ -3,6 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseSync } from "vite";
 
+const args = process.argv.slice(2);
+const staged = args.length === 1 && args[0] === "--staged";
+if (args.length > 0 && !staged) {
+	console.error("使い方: bun run lint:comments [--staged]");
+	process.exit(2);
+}
+
 const root = resolve(import.meta.dirname, "..");
 const files = execFileSync("git", ["ls-files", "-z", "--", "*.ts"], { cwd: root, encoding: "utf8" }).split("\0");
 const directive = /^\s*(?:oxlint|eslint)-disable(?<scope>-next-line|-line)?(?=\s|$)/u;
@@ -11,9 +18,11 @@ const reason = /\s--\s+\S/u;
 for (const file of files) {
 	if (!file.endsWith(".ts") || (file.includes("/") && !/^(?:src|test|scripts)\//u.test(file))) continue;
 	const path = resolve(root, file);
-	if (!existsSync(path)) continue;
+	if (!staged && !existsSync(path)) continue;
 
-	const source = readFileSync(path, "utf8");
+	const source = staged
+		? execFileSync("git", ["show", `:${file}`], { cwd: root, encoding: "utf8" })
+		: readFileSync(path, "utf8");
 	for (const comment of parseSync(file, source).comments) {
 		const match = directive.exec(comment.value);
 		if (match === null) continue;

@@ -11,6 +11,6 @@
 			"Bash(bun install)",
 			"Bash(bun install --frozen-lockfile)"
 		],
-		"deny": ["Read(./.env)", "Read(./.env.*)", "Read(./.dev.vars)", "Read(./.dev.vars.*)"]
+		"deny": ["Read(./.env*)", "Read(./.dev.vars*)"]
 	}
 }
