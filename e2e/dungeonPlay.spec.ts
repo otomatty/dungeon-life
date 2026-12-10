@@ -13,10 +13,11 @@ import {
 } from "./game.ts";
 
 const SEED = 123;
+const FLOOR = 1;
 const BESIDE_ENTRANCE = { tx: DUNGEON_ENTRANCE.tx - 1, tz: DUNGEON_ENTRANCE.tz };
 
 test("using a bread lowers its count, and the exit takes the hero back to the village", async ({ page }) => {
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	const bread = page.locator('#hotbar button[aria-label="パン"]');
 	await expect(bread.locator("b")).toHaveText("2");
@@ -31,7 +32,7 @@ test("using a bread lowers its count, and the exit takes the hero back to the vi
 });
 
 test("the large button starts exploring by itself and a manual step stops it", async ({ page }) => {
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	await expect(ui.promptMain(page)).toContainText("探索");
 	await expect(ui.promptMain(page)).not.toContainText("探索中");
@@ -39,7 +40,7 @@ test("the large button starts exploring by itself and a manual step stops it", a
 	await expect(ui.promptMain(page)).toContainText("探索中");
 	await expectInDungeon(page, 1);
 	await expect.poll(async () => (await ui.turn(page).textContent()) ?? "").not.toBe("TURN 0");
-	// ゲームは「そのコマでキーが押されているか」で自動を止める。一瞬の押下は遅い環境で 1 コマに収まらないので、押し続ける。
+	// ゲームは「そのコマでキーが押されているか」で自動を止める。押して離すまでがコマとコマの間に収まると読まれないので、押し続ける。
 	await page.keyboard.down("ArrowLeft");
 	try {
 		await expect(ui.promptMain(page)).not.toContainText("探索中");
@@ -51,7 +52,7 @@ test("the large button starts exploring by itself and a manual step stops it", a
 
 test("exploring meets a monster, attacking beats it, and the stairs lead down to B2F", async ({ page }) => {
 	test.setTimeout(420_000);
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	await expectInDungeon(page, 1);
 

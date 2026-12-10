@@ -212,6 +212,17 @@ async function pressUntil(
 	}).toPass({ timeout, intervals: [0] });
 }
 
+/** 会話が表示されているあいだだけ Space を押し、閉じるまで続ける(閉じたあとに押すと、住人の前なので会話を開き直す)。 */
+export async function closeDialogue(page: Page): Promise<void> {
+	const open = (): Promise<boolean> => ui.dialogue(page).isVisible();
+	await pressUntil(
+		page,
+		async () => !(await open()),
+		() => page.keyboard.press("Space"),
+		20_000,
+	);
+}
+
 /** 迷宮で Space を押して待ち、手数が進んだら止める。進んだあとの手数を返す。 */
 export async function waitOneTurn(page: Page): Promise<number> {
 	const before = await readTurn(page);

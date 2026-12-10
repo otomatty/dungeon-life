@@ -186,7 +186,10 @@ describe("day and night", () => {
 	});
 });
 
-/** 画面効果の並び。`EffectPass` は一覧を公開していないので、読み取りだけ行う。 */
+/**
+ * 画面効果の並び。`EffectPass` は一覧を公開していないので、読み取りだけ行う。
+ * 並びを見るのは、防いでいる不具合(コントラスト後の負の色)が実機の GPU でだけ起き、ソフトウェア描画の画素では確かめられないため。
+ */
 function effectsOf(post: PostProcessing): Effect[] {
 	const pass = post.composer.passes.find((candidate) => candidate instanceof EffectPass);
 	if (pass === undefined) return [];
@@ -237,14 +240,21 @@ describe("the screen effects", () => {
 	});
 
 	it("grades the picture differently at night", () => {
-		const { post } = stage(0x202020);
-		const bloom = () => {
-			const effect = effectsOf(post).find((entry) => entry.name === "BloomEffect");
-			return effect && "intensity" in effect && typeof effect.intensity === "number" ? effect.intensity : Number.NaN;
+		const { post, renderer: gl } = stage(0x808080);
+		post.composer.setSize(64, 64);
+		const context = gl.getContext();
+		const centre = (night: number): number[] => {
+			post.setNight(night);
+			post.composer.render(0.016);
+			const pixels = new Uint8Array(4);
+			context.readPixels(32, 32, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixels);
+			return Array.from(pixels);
 		};
-		post.setNight(0);
-		const day = bloom();
-		post.setNight(1);
-		expect(bloom()).toBeGreaterThan(day);
+		const day = centre(0);
+		// 同じ設定で描き直しても画素は揺れない。
+		expect(centre(0)).toEqual(day);
+		expect(centre(1)).not.toEqual(day);
+		// 夜を見たあと昼に戻すと、最初の昼と同じ画素に戻る。
+		expect(centre(0)).toEqual(day);
 	});
 });

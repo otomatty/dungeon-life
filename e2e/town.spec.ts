@@ -9,7 +9,7 @@
 // - コンソールにエラーが出たら、`fixtures.ts` がテストを失敗にする。
 import { NPCS, tileCenter } from "../src/client/game/map.ts";
 import { expect, test } from "./fixtures.ts";
-import { makeSave, openGame, readSpot, ui, waitUntilStill } from "./game.ts";
+import { closeDialogue, makeSave, openGame, readSpot, ui, waitUntilStill } from "./game.ts";
 
 const TOWNSWOMAN = NPCS.find((npc) => npc.id === "townswoman");
 
@@ -45,10 +45,7 @@ test("the hero talks to a villager and the talk ends", async ({ page }) => {
 	await expect(page.locator("#dialogue-speaker")).toHaveText("村の女性");
 	await expect(page.locator("#dialogue-text")).toHaveText("ようこそ、崖のふもとの村へ。");
 	// 文字送りの途中の 1 回と、次の行へ進む 1 回で、1 行が進む。表示が閉じるまで押す。
-	await expect(async () => {
-		await page.keyboard.press("Space");
-		await expect(ui.dialogue(page)).toBeHidden({ timeout: 1000 });
-	}).toPass({ timeout: 20_000 });
+	await closeDialogue(page);
 	await expect(ui.dialogue(page)).toBeHidden();
 	await expect(ui.promptMain(page)).toContainText("話す");
 });

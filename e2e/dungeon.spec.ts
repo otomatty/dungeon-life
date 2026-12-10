@@ -17,10 +17,11 @@ import {
 } from "./game.ts";
 
 const SEED = 123;
+const FLOOR = 1;
 const BESIDE_ENTRANCE = { tx: DUNGEON_ENTRANCE.tx - 1, tz: DUNGEON_ENTRANCE.tz };
 
 test("the hero cannot walk onto the dungeon entrance and goes down from in front of it", async ({ page }) => {
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	const entrance = tileCenter(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz);
 	const start = await readSpot(page);
 	await page.keyboard.down("ArrowRight");
@@ -41,7 +42,7 @@ test("the hero cannot walk onto the dungeon entrance and goes down from in front
 });
 
 test("one key press is one turn in the dungeon", async ({ page }) => {
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	await expectTurn(page, 0);
 	expect(await stepOnce(page, "ArrowRight")).toBe(1);
@@ -52,7 +53,7 @@ test("one key press is one turn in the dungeon", async ({ page }) => {
 });
 
 test("holding a key repeats the step and Space waits one turn", async ({ page }) => {
-	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
+	await openGame(page, { seed: SEED, floor: FLOOR, save: makeSave(BESIDE_ENTRANCE) });
 	await enterDungeonFromTown(page);
 	// 押した 1 手のあと、しばらく押し続けると繰り返し進む。
 	const held = await holdKeyForTurns(page, "ArrowRight", 3);

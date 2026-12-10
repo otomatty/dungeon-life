@@ -20,6 +20,7 @@ export default defineConfig({
 	use: {
 		baseURL: `http://localhost:${PORT}`,
 		screenshot: "only-on-failure",
+		// 動きの記録は CI のやり直しのときだけ。すべてで取ると時間が約 2 倍になる(手元で 2.7 分 → 5.4 分)。
 		trace: "on-first-retry",
 	},
 	projects: [
