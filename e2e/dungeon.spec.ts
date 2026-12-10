@@ -11,7 +11,9 @@ import {
 	readSpot,
 	stepOnce,
 	ui,
-	waitForTurnAtLeast,
+	waitOneTurn,
+	waitUntilStill,
+	waitUntilTurnSettles,
 } from "./game.ts";
 
 const SEED = 123;
@@ -20,13 +22,15 @@ const BESIDE_ENTRANCE = { tx: DUNGEON_ENTRANCE.tx - 1, tz: DUNGEON_ENTRANCE.tz }
 test("the hero cannot walk onto the dungeon entrance and goes down from in front of it", async ({ page }) => {
 	await openGame(page, { seed: SEED, save: makeSave(BESIDE_ENTRANCE) });
 	const entrance = tileCenter(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz);
+	const start = await readSpot(page);
 	await page.keyboard.down("ArrowRight");
-	// 入口のマスは通れない: 主人公は入口の手前の端で止まる。
-	await expect
-		.poll(async () => (await readSpot(page)).x)
-		.toBeGreaterThan(tileCenter(BESIDE_ENTRANCE.tx, BESIDE_ENTRANCE.tz).x + 0.05);
+	// 入口のマスは通れない: 動き出したあと、押し続けても位置が変わらなくなる(止められた)まで待つ。
+	await expect.poll(async () => (await readSpot(page)).x).toBeGreaterThan(start.x + 0.05);
+	const stopped = await waitUntilStill(page);
 	await page.keyboard.up("ArrowRight");
-	expect((await readSpot(page)).x).toBeLessThan(entrance.x - 0.5);
+	// 入口のマスの手前にいる(入口の中心から 0.5 より近づいていない)。
+	expect(stopped.x).toBeLessThan(entrance.x - 0.5);
+	expect(stopped.x).toBeGreaterThan(start.x);
 
 	await enterDungeonFromTown(page);
 	await expectInDungeon(page, 1);
@@ -53,7 +57,9 @@ test("holding a key repeats the step and Space waits one turn", async ({ page })
 	// 押した 1 手のあと、しばらく押し続けると繰り返し進む。
 	const held = await holdKeyForTurns(page, "ArrowRight", 3);
 	// 離したあと、Space(待つ)でも 1 手進む。
-	await page.keyboard.press("Space");
-	await waitForTurnAtLeast(page, held + 1);
+	// 繰り返しの残りが出切って手数が止まってから、Space を試す(待ちのあいだの Space は捨てられるので、進むまで押し直す)。
+	const settled = await waitUntilTurnSettles(page);
+	expect(settled).toBeGreaterThanOrEqual(held);
+	expect(await waitOneTurn(page)).toBe(settled + 1);
 	await expect(ui.promptSecond(page)).toContainText("待つ");
 });

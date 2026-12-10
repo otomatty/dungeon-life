@@ -4,6 +4,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { tileCenter } from "../src/client/game/map.ts";
 import { SAVE_VERSION, type Facing, type SaveData } from "../src/shared/save.ts";
 
+/** 町の名前(迷宮にいるあいだは別の名前が出る)。 */
+const VILLAGE_NAME = "崖のふもとの村";
+
 export const PLAYER_ID_KEY = "dungeon-life:player-id";
 export const LOCAL_SAVE_KEY = "dungeon-life:save";
 
@@ -161,4 +164,99 @@ export async function waitForFrames(page: Page, count: number): Promise<void> {
 			}),
 		count,
 	);
+}
+
+/** 主人公(町)の位置が、`frames` コマ続けて変わらなくなるまで待ち、止まった位置を返す。 */
+export async function waitUntilStill(page: Page, frames = 8): Promise<{ x: number; z: number }> {
+	let last = await readSpot(page);
+	let still = 0;
+	await expect
+		.poll(
+			async () => {
+				await waitForFrames(page, 1);
+				const now = await readSpot(page);
+				still = now.x === last.x && now.z === last.z ? still + 1 : 0;
+				last = now;
+				return still;
+			},
+			{ timeout: 30_000, intervals: [0] },
+		)
+		.toBeGreaterThanOrEqual(frames);
+	return last;
+}
+
+/**
+ * 迷宮で Space を押す。迷宮は 1 手のあとの待ち(数コマ)のあいだ、押された Space を捨てる。
+ * 遅い環境では待ちが長く、押しても効かないことがあるので、`done()` が真になるまで押し直す。
+ */
+async function pressSpaceUntil(page: Page, done: () => Promise<boolean>, timeout = 60_000): Promise<void> {
+	await pressUntil(page, done, () => page.keyboard.press("Space"), timeout);
+}
+
+/**
+ * `done()` が真になるまで、`press()` を押し直す。確かめるのは押す前に 1 回だけで、押したあとは 5 コマ待つ。
+ * 5 コマ待つのは、迷宮の 1 手のあとの待ちが 3 コマだから。待てば押下は「効いた」か「捨てられて待ちが明けた」かに決まり、
+ * 前の押下が処理されないうちに次を押して、余分な押下が読まれる(町に戻った直後に、もう一度迷宮に入る)ことがない。
+ */
+async function pressUntil(
+	page: Page,
+	done: () => Promise<boolean>,
+	press: () => Promise<void>,
+	timeout = 60_000,
+): Promise<void> {
+	await expect(async () => {
+		if (await done()) return;
+		await press();
+		await waitForFrames(page, 5);
+		expect(await done(), `押し直しても ${timeout} ミリ秒のあいだ、期待した状態にならなかった。`).toBe(true);
+	}).toPass({ timeout, intervals: [0] });
+}
+
+/** 迷宮で Space を押して待ち、手数が進んだら止める。進んだあとの手数を返す。 */
+export async function waitOneTurn(page: Page): Promise<number> {
+	const before = await readTurn(page);
+	await pressSpaceUntil(page, async () => (await readTurn(page)) > before);
+	return readTurn(page);
+}
+
+/** 迷宮の出口で Space を押し、町へ戻る。町に戻ったら押さない(押すと、もう一度迷宮に入る)。 */
+export async function returnToTown(page: Page): Promise<void> {
+	await expect(ui.promptSecond(page)).toContainText("町へ戻る");
+	await pressSpaceUntil(page, async () => (await ui.placeName(page).textContent()) === VILLAGE_NAME);
+}
+
+/** 階段の上で Space を押し、階が変わるまで押し直す。 */
+export async function descendStairs(page: Page, fromFloor: number): Promise<void> {
+	await expect(ui.promptSecond(page)).toContainText("降りる");
+	await pressSpaceUntil(page, async () => (await ui.placeFloor(page).textContent()) !== `B${fromFloor}F`);
+}
+
+/** ホットバーの道具を押し、数が減るまで押し直す(待ちのあいだは使えず、押しても捨てられる)。 */
+export async function useHotbarItem(page: Page, label: string): Promise<void> {
+	const count = page.locator(`#hotbar button[aria-label="${label}"] b`);
+	const before = Number(await count.textContent());
+	await pressUntil(
+		page,
+		async () => Number(await count.textContent()) < before,
+		() => page.locator(`#hotbar button[aria-label="${label}"]`).click(),
+	);
+}
+
+/** 手数が `frames` コマ続けて変わらなくなるまで待つ(押しっぱなしの繰り返しが出切ったしるし)。 */
+export async function waitUntilTurnSettles(page: Page, frames = 12): Promise<number> {
+	let last = await readTurn(page);
+	let still = 0;
+	await expect
+		.poll(
+			async () => {
+				await waitForFrames(page, 1);
+				const now = await readTurn(page);
+				still = now === last ? still + 1 : 0;
+				last = now;
+				return still;
+			},
+			{ timeout: 60_000, intervals: [0] },
+		)
+		.toBeGreaterThanOrEqual(frames);
+	return last;
 }

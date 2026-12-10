@@ -9,7 +9,7 @@
 // - コンソールにエラーが出たら、`fixtures.ts` がテストを失敗にする。
 import { NPCS, tileCenter } from "../src/client/game/map.ts";
 import { expect, test } from "./fixtures.ts";
-import { makeSave, openGame, readSpot, ui, waitForFrames } from "./game.ts";
+import { makeSave, openGame, readSpot, ui, waitUntilStill } from "./game.ts";
 
 const TOWNSWOMAN = NPCS.find((npc) => npc.id === "townswoman");
 
@@ -29,11 +29,11 @@ test("the hero cannot walk into water", async ({ page }) => {
 	const shore = tileCenter(21, 24).z - 0.5;
 	await page.keyboard.down("ArrowUp");
 	await expect.poll(async () => (await readSpot(page)).z).toBeLessThan(before.z - 0.1);
-	// 水のマスの手前まで来たら、さらに押し続けても入らない。
-	await expect.poll(async () => (await readSpot(page)).z).toBeLessThan(shore + 0.4);
-	await waitForFrames(page, 10);
-	expect((await readSpot(page)).z).toBeGreaterThan(shore);
+	// 水のマスの手前まで来たら、押し続けても位置が変わらなくなる(止められた)まで待つ。
+	const stopped = await waitUntilStill(page);
 	await page.keyboard.up("ArrowUp");
+	expect(stopped.z).toBeGreaterThan(shore);
+	expect(stopped.z).toBeLessThan(before.z);
 });
 
 test("the hero talks to a villager and the talk ends", async ({ page }) => {

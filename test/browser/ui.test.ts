@@ -610,3 +610,22 @@ describe("looking up the page", () => {
 		expect(() => new Ui()).toThrow("#stats");
 	});
 });
+
+describe("the hero's spot", () => {
+	usePage();
+
+	it("is written on the body with two decimals for end-to-end tests to read", () => {
+		const ui = new Ui();
+		ui.setPlayerSpot(12.3456, 7);
+		expect(document.body.dataset["playerX"]).toBe("12.35");
+		expect(document.body.dataset["playerZ"]).toBe("7.00");
+	});
+
+	it("follows the hero as they move", () => {
+		const ui = new Ui();
+		ui.setPlayerSpot(1.5, 2.5);
+		ui.setPlayerSpot(1.5, 3.25);
+		expect(document.body.dataset["playerX"]).toBe("1.50");
+		expect(document.body.dataset["playerZ"]).toBe("3.25");
+	});
+});

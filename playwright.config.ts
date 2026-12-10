@@ -9,8 +9,9 @@ export default defineConfig({
 	testDir: "e2e",
 	testMatch: "*.spec.ts",
 	// ソフトウェア描画は遅いので、1 つのテストに余裕を持たせる。待ちは状態の変化で決め、時間では決めない。
-	timeout: 90_000,
-	expect: { timeout: 15_000 },
+	// CI は手元の 3 倍ほど遅い。手元で通る時間の 4 倍かかっても通るようにする。長い筋書きは個別に延ばす。
+	timeout: 180_000,
+	expect: { timeout: 30_000 },
 	forbidOnly: ci,
 	retries: ci ? 1 : 0,
 	// 描画が重く、並べると互いに遅くなって不安定になるので、1 つずつ動かす。
@@ -24,7 +25,12 @@ export default defineConfig({
 	projects: [
 		{
 			name: "chromium",
-			use: { ...devices["Desktop Chrome"], launchOptions: { args: SOFTWARE_GL } },
+			use: {
+				...devices["Desktop Chrome"],
+				// 画面を小さくして、ソフトウェア描画の 1 コマを軽くする(コマ数が少ないと、ゲームの時間が進まず待ちが長くなる)。
+				viewport: { width: 640, height: 360 },
+				launchOptions: { args: SOFTWARE_GL },
+			},
 		},
 	],
 	webServer: {
