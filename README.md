@@ -375,6 +375,7 @@ scripts/
   check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
+  rendering-files.ts カバレッジと Lint で使う「描画と UI」のファイル一覧
 e2e/                 通しのテスト(Playwright)。共通の道具は game.ts、エラーを失敗にする fixtures.ts
 test/                テスト(Workers ランタイムで動く計算のテスト)
   browser/           ブラウザ(Chromium)で動く画面の部品のテストと、その共通のヘルパー(page.ts)

@@ -1,4 +1,44 @@
 import { defineConfig, lazyPlugins } from "vite-plus";
+import { RENDERING_FILES } from "./scripts/rendering-files.ts";
+
+const renderingImports = {
+	regex: "^(?:three|postprocessing)(?:/|$)",
+	message: "three と postprocessing の読み込みは描画と UI に置く。計算には必要な値を引数で渡す(#8)。",
+};
+const clientImports = {
+	regex: "^(?:(?:\\.\\./)+|(?:/|\\.\\.?/)*src/)client(?:/|$)",
+	message: "worker と shared から client を読み込まない。共有する型や処理は src/shared に置く(#8)。",
+};
+const workerImports = {
+	regex: "^(?:(?:\\.\\./)+|(?:/|\\.\\.?/)*src/)worker(?:/|$)",
+	message: "shared から worker を読み込まない。共有する型や処理は src/shared に置く(#8)。",
+};
+const domMessage = "DOM の操作は描画と UI に置く。計算には必要な値を引数で渡す(#8)。";
+const domTypes = [
+	"Window",
+	"Document",
+	"Navigator",
+	"Storage",
+	"Node",
+	"Element",
+	"HTMLElement",
+	"HTMLCanvasElement",
+	"HTMLImageElement",
+	"HTMLAudioElement",
+];
+const domGlobals = [
+	"window",
+	"self",
+	"document",
+	"navigator",
+	"localStorage",
+	"sessionStorage",
+	"requestAnimationFrame",
+	"cancelAnimationFrame",
+	"Image",
+	"Audio",
+	...domTypes,
+];
 
 export default defineConfig({
 	plugins:
@@ -48,5 +88,58 @@ export default defineConfig({
 			"vitest/valid-expect": ["error", { maxArgs: 2 }], // Vitest の第 2 引数は失敗時のメッセージ。
 			"import/no-unassigned-import": ["error", { allow: ["**/*.css"] }], // CSS は読み込むだけで適用される。
 		},
+		overrides: [
+			{
+				files: ["src/client/**/*.ts", "src/shared/**/*.ts"],
+				excludeFiles: RENDERING_FILES,
+				rules: {
+					"eslint/no-restricted-properties": [
+						"error",
+						{
+							object: "Math",
+							property: "random",
+							message: "計算のモジュールでは Math.random を使わない。random.ts の createRandom を使う(#8)。",
+						},
+					],
+					"eslint/no-restricted-globals": [
+						"error",
+						{
+							checkGlobalObject: true,
+							globals: [
+								// Oxlint 1.89 では new Date() を指定できる構文制限がないため、Date を大域変数として制限する。
+								...["Date", "performance"].map((name) => ({
+									name,
+									message: "計算に必要な経過時間や手数は呼び出し元から引数で渡す(#8)。",
+								})),
+								...domGlobals.map((name) => ({ name, message: domMessage })),
+							],
+						},
+					],
+					"typescript/no-restricted-types": [
+						"error",
+						{ types: Object.fromEntries(domTypes.map((name) => [name, domMessage])) },
+					],
+				},
+			},
+			{
+				files: ["src/client/**/*.ts"],
+				excludeFiles: RENDERING_FILES,
+				rules: {
+					"eslint/no-restricted-imports": ["error", { patterns: [renderingImports] }],
+				},
+			},
+			{
+				files: ["src/shared/**/*.ts"],
+				rules: {
+					"eslint/no-restricted-imports": ["error", { patterns: [renderingImports, clientImports, workerImports] }],
+				},
+			},
+			{
+				files: ["src/worker/**/*.ts"],
+				rules: {
+					"eslint/no-restricted-imports": ["error", { patterns: [renderingImports, clientImports] }],
+				},
+			},
+		],
 	},
 });

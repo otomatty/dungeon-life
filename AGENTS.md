@@ -67,7 +67,7 @@ bun run test
 多数の種を回すテストは `test/seeds.ts` の `forEachSeed` を使う。
 
 カバレッジは `bun run test:coverage` で測る。対象は `src/**/*.ts` で、ファイルは 2 つの区分に分かれる。
-three.js や DOM に依存する「描画と UI」は `scripts/check-coverage.ts` の一覧に書き、それ以外はすべて「計算」とする。
+three.js や DOM に依存する「描画と UI」は `scripts/rendering-files.ts` の一覧に書き、それ以外はすべて「計算」とする。
 新しいファイルは何もしなければ「計算」に入り、高い基準が掛かる。描画や DOM に依存するファイルを足したら、その一覧に足す。
 基準は下げず、テストを足したときに上げる。「描画と UI」はブラウザのテスト(`test/browser/`)で測る。
 CI は `bun run test:coverage` を使う。
@@ -171,6 +171,14 @@ Lint では `any` とその危険な使い方、非 null アサーション (`!`
 外から来るデータは `unknown` で受けて検査する。
 
 ## Lint のルール
+
+ゲーム向けのルール(#8)では、`src/client/**/*.ts` と `src/shared/**/*.ts` のうち
+`scripts/rendering-files.ts` の一覧に入っていないファイルを「計算」とする。
+
+- 計算の乱数には `random.ts` の `createRandom` を使う。
+- 計算は `Date`・`performance` を使わず、経過時間や手数を引数で受け取る。
+- 計算は DOM を使わない。three.js と postprocessing の読み込みは描画と UI に置く。Workers でも両ライブラリの読み込みを禁止する。
+- `src/worker` と `src/shared` は `src/client` を読み込まない。`src/shared` は `src/worker` も読み込まない。共有する型や処理は `src/shared` に置く。
 
 Oxlint のプラグインは `typescript`、`unicorn`、`oxc`、`import`、`promise`、`vitest` を使う。
 `correctness`、`suspicious`、`perf`、`pedantic` はエラーにし、警告が出たときも検査を失敗させる。
