@@ -331,7 +331,7 @@ flowchart LR
 [domesday]: https://en.wikipedia.org/wiki/Domesday_Book
 [domesday-mills]: https://windmillworld.com/watermills/domesday.htm
 [mills]: https://historicengland.org.uk/images-books/publications/iha-mills/heag212-mills/
-[mills-archive]: https://new.millsarchive.org/library/index/10138
+[mills-archive]: https://millsarchive.org/library/index/?which=10138
 [windmill]: https://en.wikipedia.org/wiki/Windmill
 [debt]: https://en.wikipedia.org/wiki/Debt:_The_First_5000_Years
 [barter]: https://www.cato.org/blog/myth-myth-barter
