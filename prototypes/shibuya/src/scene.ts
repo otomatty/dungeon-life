@@ -275,5 +275,5 @@ export async function loadScene(directory: ChunkDirectory) {
 			sun.position.copy(sun.target.position).add(SUN.offset);
 		}
 	};
-	return { scene, hero, bodyHeight: body.height, sun, walkMap, updateOcclusion, updateAtmosphere };
+	return { scene, hero, bodyHeight: body.height, sun, sky, walkMap, updateOcclusion, updateAtmosphere };
 }

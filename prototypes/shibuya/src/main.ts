@@ -1,6 +1,7 @@
 import { VignetteEffect } from "postprocessing";
 import { PerspectiveCamera, Vector3, WebGLRenderer } from "three";
 import { createPostProcessing, type PostProcessing } from "../../../src/client/game/post.ts";
+import { createEscapeGame } from "./escape/game.ts";
 import { createHud, showBenchResult } from "./hud.ts";
 import { createInput } from "./input.ts";
 import { loadScene } from "./scene.ts";
@@ -36,13 +37,15 @@ function limitPostVignette({ composer }: PostProcessing): void {
 async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLElement) {
 	const query = new URLSearchParams(location.search);
 	const bench = query.get("bench") === "1";
-	const { directory, label: dataLabel } = readDataSource(query);
+	const escapeMode = !bench && query.get("mode") !== "walk";
+	const { directory, label: dataLabel } = readDataSource(escapeMode ? new URLSearchParams() : query);
 	const loaded = await loadScene(directory);
 	if (!loaded) {
 		status.textContent = "手元専用のデータがありません。`bun run tokyo:build` で作ってください";
 		return;
 	}
 	const { scene, hero, bodyHeight, sun, walkMap, updateOcclusion, updateAtmosphere } = loaded;
+	const escape = escapeMode ? createEscapeGame(loaded, query) : undefined;
 	let yaw = bench ? 0 : ((readNumber(query, "yaw") % 360) * Math.PI) / 180;
 	const input = createInput(
 		canvas,
@@ -55,7 +58,8 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 	const { state } = input;
 	const spawn = bench
 		? benchPose(0).position
-		: nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS);
+		: (escape?.spawn ??
+			nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS));
 	if (!spawn) throw new Error("地図に歩ける場所がありません");
 	let player = spawn;
 	let heading = yaw;
@@ -82,7 +86,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		started ??= now;
 		const elapsedMs = now - (previous ?? now);
 		const elapsed = elapsedMs / 1000;
-		const seconds = Math.min(elapsed, 0.05);
+		const seconds = Math.min(elapsed, escape ? 0.15 : 0.05);
 		const benchTime = (now - started) / 1000;
 		if (bench && elapsedMs > 0) benchFrames.push(elapsedMs);
 		previous = now;
@@ -125,6 +129,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 				if (!post) {
 					post = createPostProcessing(renderer, scene, camera);
 					limitPostVignette(post);
+					if (escape) post.setNight(1);
 				}
 				post.composer.setSize(width, height, false);
 			} else {
@@ -138,6 +143,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 			camera.updateProjectionMatrix();
 		}
 
+		player = escape?.advanceClock(now) ?? player;
 		let moving: boolean;
 		if (bench) {
 			const pose = benchPose(benchTime);
@@ -145,7 +151,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 			player = pose.position;
 		} else {
 			yaw = approachYaw(yaw, state.targetYaw, seconds);
-			const { right, down } = input.directions();
+			const { right, down } = escape && !escape.canMove ? { right: 0, down: 0 } : input.directions();
 			const direction = movement(right, down, yaw);
 			if (right !== 0 || down !== 0) heading = Math.atan2(direction.x, direction.z);
 			const distance = seconds * PLAYER_SPEED;
@@ -171,6 +177,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		camera.updateMatrixWorld();
 		updateOcclusion(camera, focus, groundY, width, height, elapsed);
 		updateAtmosphere(state.distance, player.x, groundY, player.z, quality.shadows);
+		escape?.update({ seconds, player, groundY, yaw, pitch: state.pitch, distance: state.distance, camera });
 
 		renderer.info.reset();
 		if (post) {
