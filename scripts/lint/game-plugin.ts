@@ -23,6 +23,11 @@ function nameOf(node: ESTree.Node): string | undefined {
 	return undefined;
 }
 
+function memberName(node: ESTree.MemberExpression): string | undefined {
+	if (node.computed && node.property.type !== "Literal") return undefined;
+	return nameOf(node.property);
+}
+
 function functionName(node: ESTree.Node): string | undefined {
 	if (node.type === "FunctionDeclaration") return node.id?.name;
 	if (node.type !== "FunctionExpression" && node.type !== "ArrowFunctionExpression") return undefined;
@@ -35,19 +40,49 @@ function functionName(node: ESTree.Node): string | undefined {
 		return nameOf(owner.key);
 	}
 	if (owner.type === "VariableDeclarator" && owner.init === node) return nameOf(owner.id);
+	if (owner.type === "AssignmentExpression" && owner.right === node) {
+		if (owner.left.type === "Identifier") return owner.left.name;
+		if (owner.left.type === "MemberExpression") return memberName(owner.left);
+		return undefined;
+	}
 	return node.type === "FunctionExpression" ? node.id?.name : undefined;
 }
 
-function mathConstructor(callee: ESTree.Expression): string | undefined {
-	if (callee.type === "Identifier" && MATH_TYPES.has(callee.name)) return callee.name;
-	if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier" || callee.object.name !== "THREE") {
-		return undefined;
+type ThreeImport = { kind: "named"; name: string } | { kind: "namespace" };
+
+function collectImports(program: ESTree.Program): Map<string, ThreeImport | null> {
+	const imports = new Map<string, ThreeImport | null>();
+	for (const declaration of program.body) {
+		if (declaration.type !== "ImportDeclaration") continue;
+		for (const specifier of declaration.specifiers) {
+			let binding: ThreeImport | null = null;
+			if (declaration.source.value === "three") {
+				if (specifier.type === "ImportNamespaceSpecifier") binding = { kind: "namespace" };
+				if (specifier.type === "ImportSpecifier") {
+					const name = nameOf(specifier.imported);
+					if (name !== undefined) binding = { kind: "named", name };
+				}
+			}
+			imports.set(specifier.local.name, binding);
+		}
 	}
-	const name = nameOf(callee.property);
-	if (name !== undefined && (!callee.computed || callee.property.type === "Literal") && MATH_TYPES.has(name)) {
-		return `THREE.${name}`;
+	return imports;
+}
+
+function mathConstructor(
+	callee: ESTree.Expression,
+	imports: ReadonlyMap<string, ThreeImport | null>,
+): string | undefined {
+	if (callee.type === "Identifier") {
+		const binding = imports.get(callee.name);
+		const name = binding === undefined ? callee.name : binding?.kind === "named" ? binding.name : undefined;
+		return name !== undefined && MATH_TYPES.has(name) ? name : undefined;
 	}
-	return undefined;
+	if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier") return undefined;
+	const binding = imports.get(callee.object.name);
+	const isNamespace = binding === undefined ? callee.object.name === "THREE" : binding?.kind === "namespace";
+	const name = memberName(callee);
+	return isNamespace && name !== undefined && MATH_TYPES.has(name) ? `THREE.${name}` : undefined;
 }
 
 const noAllocInUpdate = defineRule({
@@ -60,9 +95,13 @@ const noAllocInUpdate = defineRule({
 	create(context) {
 		// Game passes this.frame to requestAnimationFrame.
 		const isGame = context.filename.replaceAll("\\", "/").endsWith("/src/client/game/Game.ts");
+		let imports = new Map<string, ThreeImport | null>();
 		return {
+			Program(node) {
+				imports = collectImports(node);
+			},
 			NewExpression(node) {
-				const constructor = mathConstructor(node.callee);
+				const constructor = mathConstructor(node.callee, imports);
 				if (constructor === undefined) return;
 				for (let owner: ESTree.Node | null = node.parent; owner !== null; owner = owner.parent) {
 					const name = functionName(owner);
