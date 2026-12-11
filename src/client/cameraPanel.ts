@@ -10,19 +10,13 @@ import {
 	type CameraSettings,
 	type Orientation,
 } from "./game/camera.ts";
+import { CAMERA_TEXT } from "./game/content.ts";
 import { element } from "./ui.ts";
 
 // The version changes whenever the defaults change enough that old saved values should be dropped.
 const STORAGE_KEY = "dungeon-life:camera:v2";
 /** The key used under the project's earlier name; settings saved then are still read. */
 const OLD_STORAGE_KEY = "pixel-diorama:camera:v2";
-const LABELS: Record<CameraKey, string> = {
-	pitch: "角度",
-	distance: "距離",
-	fov: "画角",
-	blur: "ぼかし",
-	focusRange: "ピント幅",
-};
 
 /** What the panel needs from the game: read and change the camera for the current screen shape. */
 export interface CameraHost {
@@ -98,19 +92,19 @@ export class CameraPanel {
 		this.summary.className = "camera-summary";
 		const actions = document.createElement("div");
 		actions.className = "camera-actions";
-		const copy = button("値をコピー", () => {
+		const copy = button(CAMERA_TEXT.copy, () => {
 			// Copying can be refused (for example inside an embedded preview); the text stays on screen.
 			navigator.clipboard.writeText(this.summary.textContent ?? "").then(
-				() => (copy.textContent = "コピーしました"),
-				() => (copy.textContent = "上の文字を選択してください"),
+				() => (copy.textContent = CAMERA_TEXT.copied),
+				() => (copy.textContent = CAMERA_TEXT.selectText),
 			);
 		});
 		actions.append(
 			copy,
-			button("初期値に戻す", () => {
+			button(CAMERA_TEXT.reset, () => {
 				this.apply(DEFAULT_CAMERA[this.host.orientation]);
 			}),
-			button("閉じる", () => {
+			button(CAMERA_TEXT.close, () => {
 				this.toggle(false);
 			}),
 		);
@@ -135,7 +129,7 @@ export class CameraPanel {
 		const { min, max, step } = CAMERA_LIMITS[key];
 		const row = document.createElement("label");
 		const name = document.createElement("span");
-		name.textContent = LABELS[key];
+		name.textContent = CAMERA_TEXT.labels[key];
 		const input = document.createElement("input");
 		input.type = "range";
 		input.min = String(min);

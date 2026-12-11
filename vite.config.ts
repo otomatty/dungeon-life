@@ -57,6 +57,7 @@ export default defineConfig({
 	},
 	lint: {
 		plugins: ["typescript", "unicorn", "oxc", "import", "promise", "vitest"],
+		jsPlugins: ["./scripts/lint/game-plugin.ts"],
 		categories: { correctness: "error", suspicious: "error", perf: "error", pedantic: "error" },
 		options: {
 			typeAware: true,
@@ -89,6 +90,10 @@ export default defineConfig({
 			"import/no-unassigned-import": ["error", { allow: ["**/*.css"] }], // CSS は読み込むだけで適用される。
 		},
 		overrides: [
+			{
+				files: ["src/**/*.ts"],
+				rules: { "game/no-alloc-in-update": "error", "game/text-in-content": "error" },
+			},
 			{
 				files: ["src/client/**/*.ts", "src/shared/**/*.ts"],
 				excludeFiles: RENDERING_FILES,

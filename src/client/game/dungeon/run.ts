@@ -3,6 +3,7 @@ import { createRandom, randomInt, type Random } from "../random.ts";
 import {
 	attackScale,
 	DUNGEON,
+	DUNGEON_TEXT,
 	healthScale,
 	ITEM_KINDS,
 	ITEMS,
@@ -180,19 +181,19 @@ export class Run {
 		if (this.outcome !== null || hero.bag[item] <= 0) return false;
 		this.events = [];
 		if (item === "recall" && this.plan.boss && this.gate === null) {
-			this.say("主の気配に阻まれて、巻物が働かない。");
+			this.say(DUNGEON_TEXT.recallBlocked);
 			return false;
 		}
 		hero.bag[item]--;
 		if (item === "potion") this.heal(Math.round(hero.maxHp * 0.4));
 		else if (item === "bread") {
 			hero.food = Math.min(100, hero.food + 35);
-			this.say("パンを食べた。");
+			this.say(DUNGEON_TEXT.ateBread);
 		} else if (item === "torch") {
 			hero.light = 100;
-			this.say("新しい松明に火をつけた。");
+			this.say(DUNGEON_TEXT.litTorch);
 		} else {
-			this.say("帰還の巻物を読んだ。");
+			this.say(DUNGEON_TEXT.readRecall);
 			this.outcome = "escaped";
 			return true;
 		}
@@ -210,7 +211,7 @@ export class Run {
 			this.plan = generateFloor(this.seed, this.floor);
 			this.enterFloor();
 			this.events.push({ type: "floor" });
-			this.say(`${DUNGEON.name} ${this.floor}階`);
+			this.say(DUNGEON_TEXT.floor(this.floor));
 		} else {
 			// Only the gate behind the last boss counts as conquering the dungeon.
 			this.outcome = spot === "gate" && this.floor >= DUNGEON.floors ? "cleared" : "escaped";
@@ -273,24 +274,24 @@ export class Run {
 			{ type: "strike", by: "hero", towards: { tx: mob.tx, tz: mob.tz } },
 			{ type: "damage", at: { tx: mob.tx, tz: mob.tz }, amount, onHero: false },
 		);
-		if (critical) this.say("会心の一撃！");
+		if (critical) this.say(DUNGEON_TEXT.critical);
 		mob.hp -= amount;
 		mob.awake = true;
 		if (mob.hp > 0) return;
 
 		this.mobs = this.mobs.filter((other) => other !== mob);
-		this.say(`${def.name}を倒した。`);
+		this.say(DUNGEON_TEXT.defeatedMob(def.name));
 		if (random() < 0.3 || def.boss) {
 			const gold = Math.round((def.boss ? 120 : randomInt(random, 3, 9)) * (1 + this.floor * 0.25));
 			hero.gold += gold;
-			this.say(`${gold}Gを拾った。`);
+			this.say(DUNGEON_TEXT.pickedUpGold(gold));
 		}
 		this.gainXp(def.xp);
 		if (def.boss) {
 			// Where the dungeon goes on, the gate stands beside the stairs down.
 			const last = this.floor >= DUNGEON.floors;
 			this.gate = { tx: this.plan.stairs.tx + (last ? 0 : 2), tz: this.plan.stairs.tz };
-			this.say(last ? "奥に帰還の門が現れた。" : "奥に帰還の門と、下り階段が現れた。");
+			this.say(last ? DUNGEON_TEXT.gateAppeared : DUNGEON_TEXT.gateAndStairsAppeared);
 		}
 	}
 
@@ -301,14 +302,14 @@ export class Run {
 			hero.xp -= xpToNext(hero.level);
 			hero.level++;
 			hero.maxHp += 6 + Math.floor(hero.level / 5);
-			this.say(`レベルが${hero.level}に上がった！`);
+			this.say(DUNGEON_TEXT.levelUp(hero.level));
 			this.heal(Math.round(hero.maxHp * 0.2));
 		}
 	}
 
 	private wakeMimic(mob: Mob) {
 		mob.awake = true;
-		this.say("宝箱が牙をむいた！ ミミックだ！");
+		this.say(DUNGEON_TEXT.mimicAwoke);
 	}
 
 	private open(chest: Chest) {
@@ -319,7 +320,7 @@ export class Run {
 		let roll = random() * ITEM_KINDS.reduce((sum, kind) => sum + ITEMS[kind].weight, 0);
 		const found = ITEM_KINDS.find((kind) => (roll -= ITEMS[kind].weight) < 0) ?? "potion";
 		hero.bag[found]++;
-		this.say(`宝箱を開けた。${gold}Gと${ITEMS[found].name}を手に入れた。`);
+		this.say(DUNGEON_TEXT.openedChest(gold, ITEMS[found].name));
 	}
 
 	/** Walking makes the hero hungry and burns the torch down. */
@@ -328,16 +329,16 @@ export class Run {
 		this.steps++;
 		if (this.steps % HUNGER_EVERY === 0 && hero.food > 0) {
 			hero.food--;
-			if (hero.food === 20) this.say("お腹がすいてきた。");
-			if (hero.food === 0) this.say("空腹で目が回る……。");
+			if (hero.food === 20) this.say(DUNGEON_TEXT.hungry);
+			if (hero.food === 0) this.say(DUNGEON_TEXT.starving);
 		}
 		if (this.steps % LIGHT_EVERY === 0 && hero.light > 0) {
 			hero.light--;
 			if (hero.light === 0 && hero.bag.torch > 0) {
 				hero.bag.torch--;
 				hero.light = 100;
-				this.say("松明が燃えつきた。新しい松明に火をつけた。");
-			} else if (hero.light === 0) this.say("松明が燃えつきた。あたりが見えない。");
+				this.say(DUNGEON_TEXT.torchReplaced);
+			} else if (hero.light === 0) this.say(DUNGEON_TEXT.torchOut);
 		}
 	}
 
@@ -368,7 +369,7 @@ export class Run {
 			}
 		}
 		if (this.outcome !== null) return;
-		if (hero.food === 0) this.hurt(1, "空腹で力尽きた……。");
+		if (hero.food === 0) this.hurt(1, DUNGEON_TEXT.starved);
 		else if (this.turn % 8 === 0) hero.hp = Math.min(hero.maxHp, hero.hp + 1);
 	}
 
@@ -422,7 +423,7 @@ export class Run {
 			const defence = 2 + hero.level * 0.6;
 			const amount = Math.max(1, Math.round(((raw * raw) / (raw + defence)) * DAMAGE_TAKEN));
 			this.events.push({ type: "strike", by: mob.id, towards: { tx: hero.tx, tz: hero.tz } });
-			this.hurt(amount, `${def.name}に倒された……。`);
+			this.hurt(amount, DUNGEON_TEXT.defeatedByMob(def.name));
 			return;
 		}
 		// A boss calls for help now and then.
@@ -434,7 +435,7 @@ export class Run {
 				const helper = this.spawn(def.minion, spot, this.floor * 1.3);
 				helper.awake = true;
 				this.mobs.push(helper);
-				this.say(`${def.name}が仲間を呼んだ！`);
+				this.say(DUNGEON_TEXT.mobCalledForHelp(def.name));
 				return;
 			}
 		}

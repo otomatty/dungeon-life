@@ -17,7 +17,7 @@
 ## 変更したら必ず実行する
 
 ```sh
-bun run check   # 型チェック + 整形チェック + リント + 無効化コメントの確認
+bun run check   # 型チェック + 整形チェック + リント + 無効化コメントと独自ルールの確認
 bun run test
 ```
 
@@ -149,7 +149,7 @@ CI は `bun run test:coverage` を使う。
 - **`map.ts` は描画に依存させない。** three.js や DOM を import しない(テストが Workers ランタイムで動くため)。
 - **セーブデータの形は `src/shared/save.ts` だけで決める。** クライアントも API も `parseSaveData` で検証する。
   形を変えるときは `SAVE_VERSION` を上げ、古いセーブの扱いを決める。
-- **ゲーム内の文章は `content.ts` に置く。** 図鑑の文章と出典も同じ扱いにする。
+- **ゲーム内の文章は `content.ts` に置く。** 図鑑の文章と出典も同じ扱いにする。日本語の文言の置き場所は Lint で確かめる。
 - **API は `/api/*` のみ。** それ以外のパスは静的アセット(`index.html`)に落ちる。
 - **テーブルの変更は `migrations/` に連番の SQL を足す。** 既存のファイルは書き換えない。
 
@@ -179,6 +179,13 @@ Lint では `any` とその危険な使い方、非 null アサーション (`!`
 - 計算は `Date`・`performance` を使わず、経過時間や手数を引数で受け取る。
 - 計算は DOM を使わない。three.js と postprocessing の読み込みは描画と UI に置く。Workers でも両ライブラリの読み込みを禁止する。
 - `src/worker` と `src/shared` は `src/client` を読み込まない。`src/shared` は `src/worker` も読み込まない。共有する型や処理は `src/shared` に置く。
+
+`scripts/lint/game-plugin.ts` の Oxlint JS プラグイン `game` は `src/**/*.ts` に次のルールを掛ける。
+
+- `game/no-alloc-in-update` (5) は、`update` で始まる関数・メソッドと `Game.ts` の `frame` の中で three.js の数学の型を `new` することを禁止する。入れ子の関数も含む。使い回す値をフィールドやモジュールの定数に持つ。
+- `game/text-in-content` (7) は、日本語を含む文字列とテンプレートリテラルを `content.ts` に置くよう求める。迷宮の `autoplay.ts`・`autoplayStats.ts` と例外の引数は対象外。
+
+Oxlint の JS プラグインは alpha で semver の対象外。Oxlint (vite-plus) を上げたら、`bun run check` で独自ルールのテストが通ることを確かめる。
 
 Oxlint のプラグインは `typescript`、`unicorn`、`oxc`、`import`、`promise`、`vitest` を使う。
 `correctness`、`suspicious`、`perf`、`pedantic` はエラーにし、警告が出たときも検査を失敗させる。

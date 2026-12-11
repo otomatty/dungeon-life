@@ -1,6 +1,7 @@
 import "./style.css";
 import { loadArt } from "./game/art.ts";
 import { CameraPanel } from "./cameraPanel.ts";
+import { TEXT } from "./game/content.ts";
 import { Game } from "./game/Game.ts";
 import { Input } from "./game/input.ts";
 import { SaveClient } from "./save/SaveClient.ts";
@@ -40,5 +41,5 @@ try {
 	await game.start();
 } catch (error) {
 	console.error(error);
-	ui.showError("ゲームを開始できませんでした。ページを読み込み直すか、別のブラウザでお試しください。");
+	ui.showError(TEXT.startupError);
 }
