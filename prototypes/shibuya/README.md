@@ -16,6 +16,14 @@ bun run tokyo:dev
 
 実物の外観で自由歩行したいときは、`bun run tokyo:build` で手元専用データを作り、[`?mode=walk&data=full`](http://localhost:5180/?mode=walk&data=full) で開きます。`prototypes/shibuya/public/chunk/` の手元専用データは、配布・コミット・公開を避けてください。
 
+## 静的ビルド
+
+リポジトリのルートで `bun run tokyo:web` を実行すると、`prototypes/shibuya/dist/` に出力します。
+出力先の中身をまとめて静的サイトに置き、`index.html` を開くと遊べます。`/a/b/index.html` のようにサブディレクトリにも配置できます。
+公開用の `chunk-public/` を同梱し、手元専用の `chunk/` は含めません。
+
+サンドボックス付きの iframe では `allow-scripts` が必要です。`allow-same-origin` を指定しない場合は、配信側で `assets/` と `chunk-public/` の応答に `Access-Control-Allow-Origin: *` を設定してください。
+
 ## 遊び方
 
 タイトルで怖さを選び、クリックか Space で始めます。終電後の区画を歩き、鍵を 3 つ集めて北の霧の門に入ります。

@@ -11,6 +11,7 @@
 		"art": "bun scripts/art/build.ts",
 		"tokyo:build": "bun scripts/tokyo/build-shibuya.ts",
 		"tokyo:dev": "vp dev prototypes/shibuya --port 5180 --strictPort",
+		"tokyo:web": "vp build prototypes/shibuya",
 		"import-kit": "bun scripts/assets/import-kit.ts",
 		"check": "bun run typecheck && vp check && bun run lint:comments",
 		"lint:comments": "bun scripts/check-lint-comments.ts",

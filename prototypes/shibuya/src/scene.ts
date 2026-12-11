@@ -97,6 +97,7 @@ async function fetchAsset(url: string): Promise<Response> {
 
 async function loadImage(url: string): Promise<HTMLImageElement> {
 	const image = new Image();
+	image.crossOrigin = "anonymous";
 	image.src = url;
 	try {
 		await image.decode();
@@ -126,7 +127,7 @@ function readBounds(entry: unknown): BuildingInfo["bounds"] {
 async function loadManifest(directory: ChunkDirectory) {
 	const url = directory + "chunk.json";
 	const response = await fetch(url);
-	const local = directory === "/chunk/";
+	const local = directory === "chunk/";
 	if (local && response.status === 404) return null;
 	if (!response.ok) throw new Error(`${url} (HTTP ${response.status})`);
 	let data: unknown;
