@@ -10,15 +10,23 @@ import { groundHeight, nearestWalkable, walk } from "./shared/walk.ts";
 const PLAYER_SPEED = 3.4;
 const PLAYER_RADIUS = 0.22;
 
-function readNumber(query: URLSearchParams, key: string): number {
-	const value = Number(query.get(key));
-	return Number.isFinite(value) ? value : 0;
+function readNumber(query: URLSearchParams, key: string, fallback = 0): number {
+	const raw = query.get(key)?.trim();
+	if (raw === undefined || raw === "") return fallback;
+	const value = Number(raw);
+	return Number.isFinite(value) ? value : fallback;
 }
 
 async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLElement) {
 	const query = new URLSearchParams(location.search);
 	let yaw = ((readNumber(query, "yaw") % 360) * Math.PI) / 180;
-	const input = createInput(canvas, yaw, readQuality(query));
+	const input = createInput(
+		canvas,
+		yaw,
+		readQuality(query),
+		readNumber(query, "pitch", 30),
+		readNumber(query, "dist", 26),
+	);
 	const { state } = input;
 	const { scene, hero, chestHeight, sun, walkMap, updateOcclusion } = await loadScene();
 	const spawn = nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS);
@@ -37,7 +45,8 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 	let previous: number | undefined;
 
 	const frame = (now: number) => {
-		const seconds = Math.min((now - (previous ?? now)) / 1000, 0.05);
+		const elapsed = (now - (previous ?? now)) / 1000;
+		const seconds = Math.min(elapsed, 0.05);
 		previous = now;
 		const quality = QUALITY[state.quality];
 		const nextWidth = Math.max(1, Math.round(canvas.clientWidth * quality.scale));
@@ -80,7 +89,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		);
 		camera.lookAt(focus);
 		camera.updateMatrixWorld();
-		updateOcclusion(camera, focus, width, height);
+		updateOcclusion(camera, focus, groundY, width, height, elapsed);
 		if (quality.shadows) {
 			sun.target.position.set(player.x, groundY, player.z);
 			sun.position.copy(sun.target.position).add({ x: -32, y: 55, z: 24 });

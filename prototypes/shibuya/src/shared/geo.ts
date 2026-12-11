@@ -7,7 +7,7 @@ export interface Geodetic {
 	height: number;
 }
 
-export const METERS_PER_UNIT = 2;
+export const METERS_PER_UNIT = 4;
 const A = 6378137;
 const F = 1 / 298.257223563;
 const E2 = F * (2 - F);

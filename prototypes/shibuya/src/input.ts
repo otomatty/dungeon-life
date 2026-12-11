@@ -8,8 +8,16 @@ function axis(positive: boolean, negative: boolean): number {
 	return Number(positive) - Number(negative);
 }
 
-export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Quality) {
-	const state = { targetYaw: yaw, pitch: 22 * RAD, distance: 24, quality };
+function clampPitch(pitch: number): number {
+	return Math.max(15 * RAD, Math.min(60 * RAD, pitch));
+}
+
+function clampDistance(distance: number): number {
+	return Math.max(8, Math.min(60, distance));
+}
+
+export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Quality, pitch: number, distance: number) {
+	const state = { targetYaw: yaw, pitch: clampPitch(pitch * RAD), distance: clampDistance(distance), quality };
 	const held = new Set<string>();
 	let drag: number | undefined;
 	window.addEventListener("keydown", (event) => {
@@ -19,8 +27,7 @@ export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Qua
 			held.add(code);
 		}
 		if (code === "KeyR" || code === "KeyF") {
-			const pitch = state.pitch + (code === "KeyR" ? RAD : -RAD);
-			state.pitch = Math.max(15 * RAD, Math.min(60 * RAD, pitch));
+			state.pitch = clampPitch(state.pitch + (code === "KeyR" ? RAD : -RAD));
 		}
 		if (repeat) return;
 		if (code === "KeyQ" || code === "KeyE") state.targetYaw = turnTarget(state.targetYaw, code === "KeyQ" ? -1 : 1);
@@ -50,7 +57,7 @@ export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Qua
 		(event) => {
 			event.preventDefault();
 			const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-			state.distance = Math.max(8, Math.min(60, state.distance * Math.exp(event.deltaY * units * 0.001)));
+			state.distance = clampDistance(state.distance * Math.exp(event.deltaY * units * 0.001));
 		},
 		{ passive: false },
 	);

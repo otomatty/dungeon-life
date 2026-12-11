@@ -3,6 +3,7 @@ import {
 	BufferGeometry,
 	Color,
 	DirectionalLight,
+	DoubleSide,
 	Float32BufferAttribute,
 	HemisphereLight,
 	LinearMipmapLinearFilter,
@@ -13,12 +14,15 @@ import {
 	Scene,
 	SRGBColorSpace,
 	Texture,
+	Uint32BufferAttribute,
 } from "three";
 import { Actor } from "../../../src/client/game/Actor.ts";
 import { KIT_PIXELS_PER_UNIT } from "../../../src/client/game/art.ts";
 import knightUrl from "../../../src/client/assets/kit/knight.png";
 import { buildingOcclusion } from "./occlusion.ts";
 import { readBuildings, readGround } from "./shared/chunkFormat.ts";
+import type { BuildingInfo } from "./shared/chunkFormat.ts";
+import type { Vec3 } from "./shared/geo.ts";
 import { groundHeight, type WalkGrid } from "./shared/walk.ts";
 
 const CHUNK = "/chunk/";
@@ -38,6 +42,23 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
 		throw new Error(`${url} の画像を読み込めません`, { cause: error });
 	}
 	return image;
+}
+
+function isVec3(value: unknown): value is Vec3 {
+	return Array.isArray(value) && value.length === 3 && value.every((component) => Number.isFinite(component));
+}
+
+function readBounds(entry: unknown): BuildingInfo["bounds"] {
+	if (typeof entry === "object" && entry !== null && "bounds" in entry) {
+		const { bounds } = entry;
+		if (typeof bounds === "object" && bounds !== null && "min" in bounds && "max" in bounds) {
+			const { min, max } = bounds;
+			if (isVec3(min) && isVec3(max) && min[0] <= max[0] && min[1] <= max[1] && min[2] <= max[2]) {
+				return { min, max };
+			}
+		}
+	}
+	throw new Error("chunk.json の建物の外接箱が不正です");
 }
 
 async function loadManifest() {
@@ -74,7 +95,11 @@ async function loadManifest() {
 		throw new Error("chunk.json の地面の格子が不正です");
 	}
 	const { minEast, maxNorth, width, height } = grid;
-	return { grid: { minEast, maxNorth, width, height }, metersPerUnit };
+	if (!("buildings" in data) || !Array.isArray(data.buildings) || data.buildings.length === 0) {
+		throw new Error("chunk.json の建物一覧が不正です");
+	}
+	const bounds = data.buildings.map(readBounds);
+	return { grid: { minEast, maxNorth, width, height }, metersPerUnit, bounds };
 }
 
 function texture(image: HTMLImageElement, mipmaps: boolean): Texture {
@@ -89,21 +114,25 @@ function texture(image: HTMLImageElement, mipmaps: boolean): Texture {
 	return map;
 }
 
-function buildingGeometry(bytes: ArrayBuffer): BufferGeometry {
+function buildingGeometry(bytes: ArrayBuffer, buildingCount: number): BufferGeometry {
 	const vertices = readBuildings(new Uint8Array(bytes));
 	if (vertices.length === 0 || vertices.length % 3 !== 0) throw new Error("buildings.bin の三角形が不正です");
 	const geometry = new BufferGeometry();
 	const positions = new Float32BufferAttribute(vertices.length * 3, 3);
 	const normals = new Float32BufferAttribute(vertices.length * 3, 3);
 	const uvs = new Float32BufferAttribute(vertices.length * 2, 2);
+	const ids = new Uint32BufferAttribute(vertices.length, 1);
 	for (const [index, vertex] of vertices.entries()) {
+		if (vertex.building >= buildingCount) throw new Error("buildings.bin の建物番号が不正です");
 		positions.setXYZ(index, ...vertex.position);
 		normals.setXYZ(index, ...vertex.normal);
 		uvs.setXY(index, ...vertex.uv);
+		ids.setX(index, vertex.building);
 	}
 	geometry.setAttribute("position", positions);
 	geometry.setAttribute("normal", normals);
 	geometry.setAttribute("uv", uvs);
+	geometry.setAttribute("buildingId", ids);
 	return geometry;
 }
 
@@ -133,12 +162,13 @@ export async function loadScene() {
 		loadImage(CHUNK + "ground.png"),
 		loadImage(knightUrl),
 	]);
-	const walkMap = { ...manifest, ground: readGround(new Uint8Array(groundBytes), manifest.grid) };
+	const { bounds, grid, metersPerUnit } = manifest;
+	const walkMap = { grid, metersPerUnit, ground: readGround(new Uint8Array(groundBytes), grid) };
 	const scene = new Scene();
 	scene.background = new Color(0xa2bed1);
-	const walls = new MeshLambertMaterial({ map: texture(atlas, true) });
-	const updateOcclusion = buildingOcclusion(walls);
-	const buildings = new Mesh(buildingGeometry(buildingBytes), walls);
+	const walls = new MeshLambertMaterial({ map: texture(atlas, true), side: DoubleSide });
+	const updateOcclusion = buildingOcclusion(walls, bounds);
+	const buildings = new Mesh(buildingGeometry(buildingBytes, bounds.length), walls);
 	buildings.castShadow = true;
 	buildings.receiveShadow = true;
 	const ground = new Mesh(groundGeometry(walkMap), new MeshLambertMaterial({ map: texture(groundImage, false) }));

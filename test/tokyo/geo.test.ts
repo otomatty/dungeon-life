@@ -18,6 +18,6 @@ describe("WGS84", () => {
 		expect(frame.position([6378137, 2, 0])).toEqual([2, 0, 0]);
 		expect(frame.position([6378137, 0, 4])).toEqual([0, 4, 0]);
 		expect(frame.position([6378143, 0, 0])).toEqual([0, 0, 6]);
-		expect(enuToGame([2, 4, 6])).toEqual([1, 3, -2]);
+		expect(enuToGame([2, 4, 6])).toEqual([0.5, 1.5, -1]);
 	});
 });
