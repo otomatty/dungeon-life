@@ -9,6 +9,8 @@
 		"deploy": "cf deploy",
 		"db:local": "bun scripts/migrate-local.ts",
 		"art": "bun scripts/art/build.ts",
+		"tokyo:build": "bun scripts/tokyo/build-shibuya.ts",
+		"tokyo:dev": "vp dev prototypes/shibuya --port 5180 --strictPort",
 		"import-kit": "bun scripts/assets/import-kit.ts",
 		"check": "bun run typecheck && vp check && bun run lint:comments",
 		"lint:comments": "bun scripts/check-lint-comments.ts",
@@ -20,7 +22,7 @@
 		"test:coverage": "vp test --coverage && bun scripts/check-coverage.ts",
 		"autoplay": "bun scripts/autoplay.ts",
 		"typecheck": "cf workers types && bun run typecheck:tsc",
-		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json && tsc -p tsconfig.e2e.json"
+		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json && tsc -p tsconfig.e2e.json && tsc -p tsconfig.prototype.json"
 	},
 	"dependencies": {
 		"hono": "^5.0.0",
