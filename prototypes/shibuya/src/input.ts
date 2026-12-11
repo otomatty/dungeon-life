@@ -1,5 +1,5 @@
 import { turnTarget } from "./shared/orbit.ts";
-import type { Quality } from "./shared/quality.ts";
+import type { QualityMode } from "./shared/quality.ts";
 
 const MOVE_KEYS = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 const RAD = Math.PI / 180;
@@ -16,9 +16,21 @@ function clampDistance(distance: number): number {
 	return Math.max(8, Math.min(60, distance));
 }
 
-export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Quality, pitch: number, distance: number) {
-	const state = { targetYaw: yaw, pitch: clampPitch(pitch * RAD), distance: clampDistance(distance), quality };
+export function createInput(
+	canvas: HTMLCanvasElement,
+	yaw: number,
+	qualityMode: QualityMode,
+	pitch: number,
+	distance: number,
+	enabled: boolean,
+) {
+	const state = { targetYaw: yaw, pitch: clampPitch(pitch * RAD), distance: clampDistance(distance), qualityMode };
 	const held = new Set<string>();
+	const directions = () => ({
+		right: axis(held.has("KeyD") || held.has("ArrowRight"), held.has("KeyA") || held.has("ArrowLeft")),
+		down: axis(held.has("KeyS") || held.has("ArrowDown"), held.has("KeyW") || held.has("ArrowUp")),
+	});
+	if (!enabled) return { state, directions };
 	let drag: number | undefined;
 	window.addEventListener("keydown", (event) => {
 		const { code, repeat } = event;
@@ -31,9 +43,10 @@ export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Qua
 		}
 		if (repeat) return;
 		if (code === "KeyQ" || code === "KeyE") state.targetYaw = turnTarget(state.targetYaw, code === "KeyQ" ? -1 : 1);
-		if (code === "Digit1") state.quality = "low";
-		if (code === "Digit2") state.quality = "mid";
-		if (code === "Digit3") state.quality = "high";
+		if (code === "Digit0") state.qualityMode = "auto";
+		if (code === "Digit1") state.qualityMode = "low";
+		if (code === "Digit2") state.qualityMode = "mid";
+		if (code === "Digit3") state.qualityMode = "high";
 	});
 	window.addEventListener("keyup", (event) => {
 		held.delete(event.code);
@@ -61,11 +74,5 @@ export function createInput(canvas: HTMLCanvasElement, yaw: number, quality: Qua
 		},
 		{ passive: false },
 	);
-	return {
-		state,
-		directions: () => ({
-			right: axis(held.has("KeyD") || held.has("ArrowRight"), held.has("KeyA") || held.has("ArrowLeft")),
-			down: axis(held.has("KeyS") || held.has("ArrowDown"), held.has("KeyW") || held.has("ArrowUp")),
-		}),
-	};
+	return { state, directions };
 }

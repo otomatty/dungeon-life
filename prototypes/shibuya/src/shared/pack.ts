@@ -9,6 +9,7 @@ export interface Placement extends Rectangle {
 }
 
 const MAX_ATLAS_SIZE = 4096;
+const ATLAS_DIMENSIONS = [1024, 2048, MAX_ATLAS_SIZE];
 
 export class AtlasOverflow extends Error {
 	constructor() {
@@ -53,11 +54,69 @@ function packShelves(sorted: ReturnType<typeof sortRectangles>, maxWidth: number
 	return { width: Math.max(1, right), height: Math.max(1, bottom), placements };
 }
 
-export function packAtlas(rectangles: readonly Rectangle[]): { size: number; placements: Placement[] } {
+function contains(outer: Placement, inner: Placement): boolean {
+	return (
+		outer.x <= inner.x &&
+		outer.y <= inner.y &&
+		outer.x + outer.width >= inner.x + inner.width &&
+		outer.y + outer.height >= inner.y + inner.height
+	);
+}
+
+function splitSpace(space: Placement, used: Placement): Placement[] {
+	const right = space.x + space.width;
+	const bottom = space.y + space.height;
+	const usedRight = used.x + used.width;
+	const usedBottom = used.y + used.height;
+	if (used.x >= right || usedRight <= space.x || used.y >= bottom || usedBottom <= space.y) return [space];
+	const spaces = [];
+	if (used.x > space.x) spaces.push({ ...space, width: used.x - space.x });
+	if (usedRight < right) spaces.push({ ...space, x: usedRight, width: right - usedRight });
+	if (used.y > space.y) spaces.push({ ...space, height: used.y - space.y });
+	if (usedBottom < bottom) spaces.push({ ...space, y: usedBottom, height: bottom - usedBottom });
+	return spaces;
+}
+
+function packFreeSpace(sorted: ReturnType<typeof sortRectangles>, width: number, height: number) {
+	let free: Placement[] = [{ x: 0, y: 0, width, height }];
+	const placements: Placement[] = [];
+	for (const rect of sorted) {
+		let best: Placement | undefined;
+		let short = Infinity;
+		let long = Infinity;
+		for (const space of free) {
+			const dx = space.width - rect.width;
+			const dy = space.height - rect.height;
+			if (dx < 0 || dy < 0) continue;
+			const smaller = Math.min(dx, dy);
+			const larger = Math.max(dx, dy);
+			if (smaller < short || (smaller === short && larger < long)) {
+				best = space;
+				short = smaller;
+				long = larger;
+			}
+		}
+		if (!best) return null;
+		const used = { x: best.x, y: best.y, width: rect.width, height: rect.height };
+		placements[rect.index] = used;
+		// Keep maximal empty rectangles so smaller sheets can fill gaps between larger ones.
+		const spaces = free.flatMap((space) => splitSpace(space, used));
+		free = spaces.filter(
+			(space, i) => !spaces.some((other, j) => i !== j && contains(other, space) && (j < i || !contains(space, other))),
+		);
+	}
+	return placements;
+}
+
+export function packAtlas(rectangles: readonly Rectangle[]): Rectangle & { placements: Placement[] } {
 	const sorted = sortRectangles(rectangles);
-	for (const size of [1024, 2048, MAX_ATLAS_SIZE]) {
-		const packed = packShelves(sorted, size, size);
-		if (packed) return { size, placements: packed.placements };
+	const area = sorted.reduce((sum, rect) => sum + rect.width * rect.height, 0);
+	const candidates = ATLAS_DIMENSIONS.flatMap((width) => ATLAS_DIMENSIONS.map((height) => ({ width, height })));
+	candidates.sort((a, b) => a.width * a.height - b.width * b.height || b.width - a.width);
+	for (const { width, height } of candidates) {
+		if (area > width * height || sorted.some((rect) => rect.width > width || rect.height > height)) continue;
+		const placements = packShelves(sorted, width, height)?.placements ?? packFreeSpace(sorted, width, height);
+		if (placements) return { width, height, placements };
 	}
 	throw new AtlasOverflow();
 }

@@ -1,14 +1,18 @@
+import { VignetteEffect } from "postprocessing";
 import { PerspectiveCamera, Vector3, WebGLRenderer } from "three";
 import { createPostProcessing, type PostProcessing } from "../../../src/client/game/post.ts";
-import { createHud } from "./hud.ts";
+import { createHud, showBenchResult } from "./hud.ts";
 import { createInput } from "./input.ts";
 import { loadScene } from "./scene.ts";
+import { BENCH_SECONDS, benchPose } from "./shared/bench.ts";
 import { approachYaw, facingColumn, movement } from "./shared/orbit.ts";
-import { QUALITY, readQuality, type Quality } from "./shared/quality.ts";
-import { groundHeight, nearestWalkable, walk } from "./shared/walk.ts";
+import { adjustQuality, QUALITY, QUALITY_WINDOW_MS, readQuality, type Quality } from "./shared/quality.ts";
+import { groundHeight, nearestWalkable, PLAYER_RADIUS, walk } from "./shared/walk.ts";
 
 const PLAYER_SPEED = 3.4;
-const PLAYER_RADIUS = 0.22;
+const DEFAULT_PITCH = 30;
+const DEFAULT_DISTANCE = 26;
+const MAX_VIGNETTE_OPACITY = 0.25;
 
 function readNumber(query: URLSearchParams, key: string, fallback = 0): number {
 	const raw = query.get(key)?.trim();
@@ -17,19 +21,37 @@ function readNumber(query: URLSearchParams, key: string, fallback = 0): number {
 	return Number.isFinite(value) ? value : fallback;
 }
 
+function limitPostVignette({ composer }: PostProcessing): void {
+	for (const pass of composer.passes) {
+		// The shared composer owns the effects and EffectPass exposes no public effect getter.
+		if (!("effects" in pass) || !Array.isArray(pass.effects)) continue;
+		const effects: readonly unknown[] = pass.effects;
+		for (const effect of effects) {
+			if (effect instanceof VignetteEffect) effect.blendMode.opacity.value = MAX_VIGNETTE_OPACITY;
+		}
+	}
+}
+
 async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLElement) {
 	const query = new URLSearchParams(location.search);
-	let yaw = ((readNumber(query, "yaw") % 360) * Math.PI) / 180;
+	const bench = query.get("bench") === "1";
+	const publicData = query.get("data") === "public";
+	let yaw = bench ? 0 : ((readNumber(query, "yaw") % 360) * Math.PI) / 180;
 	const input = createInput(
 		canvas,
 		yaw,
 		readQuality(query),
-		readNumber(query, "pitch", 30),
-		readNumber(query, "dist", 26),
+		bench ? DEFAULT_PITCH : readNumber(query, "pitch", DEFAULT_PITCH),
+		bench ? DEFAULT_DISTANCE : readNumber(query, "dist", DEFAULT_DISTANCE),
+		!bench,
 	);
 	const { state } = input;
-	const { scene, hero, chestHeight, sun, walkMap, updateOcclusion } = await loadScene();
-	const spawn = nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS);
+	const { scene, hero, bodyHeight, sun, walkMap, updateOcclusion, updateAtmosphere } = await loadScene(
+		publicData ? "/chunk-public/" : "/chunk/",
+	);
+	const spawn = bench
+		? benchPose(0).position
+		: nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS);
 	if (!spawn) throw new Error("地図に歩ける場所がありません");
 	let player = spawn;
 	let heading = yaw;
@@ -37,50 +59,104 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 	renderer.info.autoReset = false;
 	const camera = new PerspectiveCamera(22, 1, 0.1, 350);
 	const focus = new Vector3();
-	const updateHud = createHud(hud);
+	const updateHud = createHud(hud, publicData);
 	let post: PostProcessing | undefined;
 	let appliedQuality: Quality | undefined;
+	let qualityMode = state.qualityMode;
+	let activeQuality: Quality = qualityMode === "auto" ? "mid" : qualityMode;
+	let fastMs = 0;
+	const recentFrames: number[] = [];
+	const benchFrames: number[] = [];
+	const benchConfigurations = new Set<string>();
 	let width = 0;
 	let height = 0;
 	let previous: number | undefined;
+	let started: number | undefined;
 
 	const frame = (now: number) => {
-		const elapsed = (now - (previous ?? now)) / 1000;
+		const firstFrame = previous === undefined;
+		started ??= now;
+		const elapsedMs = now - (previous ?? now);
+		const elapsed = elapsedMs / 1000;
 		const seconds = Math.min(elapsed, 0.05);
+		const benchTime = (now - started) / 1000;
+		if (bench && elapsedMs > 0) benchFrames.push(elapsedMs);
 		previous = now;
-		const quality = QUALITY[state.quality];
+		if (state.qualityMode !== qualityMode) {
+			qualityMode = state.qualityMode;
+			activeQuality = qualityMode === "auto" ? "mid" : qualityMode;
+			recentFrames.length = 0;
+			fastMs = 0;
+		}
+		if (qualityMode === "auto") {
+			recentFrames.push(now);
+			const cutoff = now - QUALITY_WINDOW_MS;
+			while ((recentFrames[1] ?? Infinity) <= cutoff) recentFrames.shift();
+			const first = recentFrames[0] ?? now;
+			const second = recentFrames[1] ?? first;
+			const sampledMs = now - Math.max(first, cutoff);
+			const partialFrame = first < cutoff ? (second - cutoff) / (second - first) : 1;
+			const count = recentFrames.length - 2 + partialFrame;
+			const fps = sampledMs > 0 ? (1000 * count) / sampledMs : 0;
+			const adjusted = adjustQuality(qualityMode, activeQuality, fps, sampledMs, elapsedMs, fastMs);
+			if (activeQuality !== adjusted.quality) {
+				recentFrames.length = 0;
+				recentFrames.push(now);
+			}
+			activeQuality = adjusted.quality;
+			fastMs = adjusted.fastMs;
+		}
+		const quality = QUALITY[activeQuality];
+		const label = qualityMode === "auto" ? `自動(${quality.label})` : quality.label;
 		const nextWidth = Math.max(1, Math.round(canvas.clientWidth * quality.scale));
 		const nextHeight = Math.max(1, Math.round(canvas.clientHeight * quality.scale));
-		if (appliedQuality !== state.quality || width !== nextWidth || height !== nextHeight) {
-			appliedQuality = state.quality;
+		if (appliedQuality !== activeQuality || width !== nextWidth || height !== nextHeight) {
+			appliedQuality = activeQuality;
 			width = nextWidth;
 			height = nextHeight;
 			renderer.shadowMap.enabled = quality.shadows;
 			sun.castShadow = quality.shadows;
-			if (quality.effects) post ??= createPostProcessing(renderer, scene, camera);
-			renderer.autoClear = !quality.effects;
-			renderer.setSize(width, height, false);
-			if (quality.effects) post?.composer.setSize(width, height, false);
-			camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+			document.body.dataset["vignette"] = quality.cssVignette ? "1" : "0";
+			if (quality.postProcessing) {
+				if (!post) {
+					post = createPostProcessing(renderer, scene, camera);
+					limitPostVignette(post);
+				}
+				post.composer.setSize(width, height, false);
+			} else {
+				post?.composer.dispose();
+				post = undefined;
+				// EffectComposer turns automatic clearing off when it takes over the renderer.
+				renderer.autoClear = true;
+				renderer.setSize(width, height, false);
+			}
+			camera.aspect = Math.max(1, canvas.clientWidth) / Math.max(1, canvas.clientHeight);
 			camera.updateProjectionMatrix();
 		}
 
-		yaw = approachYaw(yaw, state.targetYaw, seconds);
-		const { right, down } = input.directions();
-		const direction = movement(right, down, yaw);
-		if (right !== 0 || down !== 0) heading = Math.atan2(direction.x, direction.z);
-		const distance = seconds * PLAYER_SPEED;
-		const next = walk(walkMap, player, { x: direction.x * distance, z: direction.z * distance }, PLAYER_RADIUS);
-		const moving = next.x !== player.x || next.z !== player.z;
-		player = next;
+		let moving: boolean;
+		if (bench) {
+			const pose = benchPose(benchTime);
+			({ heading, yaw, moving } = pose);
+			player = pose.position;
+		} else {
+			yaw = approachYaw(yaw, state.targetYaw, seconds);
+			const { right, down } = input.directions();
+			const direction = movement(right, down, yaw);
+			if (right !== 0 || down !== 0) heading = Math.atan2(direction.x, direction.z);
+			const distance = seconds * PLAYER_SPEED;
+			const next = walk(walkMap, player, { x: direction.x * distance, z: direction.z * distance }, PLAYER_RADIUS);
+			moving = next.x !== player.x || next.z !== player.z;
+			player = next;
+		}
 
 		const groundY = groundHeight(walkMap, player);
 		hero.setPosition(player.x, player.z, groundY);
 		hero.object.rotation.y = yaw;
 		hero.facing = facingColumn(heading, yaw);
-		hero.update(seconds, moving);
+		hero.update(bench ? elapsed : seconds, moving);
 
-		focus.set(player.x, groundY + chestHeight, player.z);
+		focus.set(player.x, groundY + bodyHeight / 2, player.z);
 		const horizontal = state.distance * Math.cos(state.pitch);
 		camera.position.set(
 			focus.x + horizontal * Math.sin(yaw),
@@ -90,25 +166,37 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		camera.lookAt(focus);
 		camera.updateMatrixWorld();
 		updateOcclusion(camera, focus, groundY, width, height, elapsed);
-		if (quality.shadows) {
-			sun.target.position.set(player.x, groundY, player.z);
-			sun.position.copy(sun.target.position).add({ x: -32, y: 55, z: 24 });
-		}
+		updateAtmosphere(state.distance, player.x, groundY, player.z, quality.shadows);
 
 		renderer.info.reset();
-		if (quality.effects && post !== undefined) {
+		if (post) {
 			post.focus.copy(focus);
-			post.composer.render(seconds);
+			post.composer.render(elapsed);
 		} else {
 			renderer.render(scene, camera);
 		}
-		updateHud(now, renderer, quality.label, player);
+		updateHud(
+			now,
+			renderer,
+			bench ? `${label} · 計測 ${Math.min(benchTime, BENCH_SECONDS).toFixed(1)} / ${BENCH_SECONDS} 秒` : label,
+			player,
+		);
+		if (firstFrame) {
+			status.hidden = true;
+			hud.hidden = false;
+			document.body.dataset["ready"] = "1";
+		}
+		if (bench) {
+			benchConfigurations.add(`${label} · ${width} × ${height}`);
+			if (benchTime >= BENCH_SECONDS) {
+				showBenchResult(renderer, label, benchFrames, benchConfigurations);
+				return;
+			}
+		}
 		requestAnimationFrame(frame);
 	};
-	frame(performance.now());
-	status.hidden = true;
-	hud.hidden = false;
-	document.body.dataset["ready"] = "1";
+	if (bench) document.body.dataset["benchmark"] = "1";
+	requestAnimationFrame(frame);
 }
 
 const canvas = document.querySelector("canvas");

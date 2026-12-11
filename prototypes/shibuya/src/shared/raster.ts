@@ -25,6 +25,75 @@ export function rasterSize(bounds: RasterBounds, pixelsPerMeter: number): Rectan
 	};
 }
 
+export function flatFace({ width, height }: Rectangle, color: Vec3): Uint8Array {
+	const pixels = new Uint8Array(width * height * 3);
+	for (let i = 0; i < pixels.length; i += 3) pixels.set(color, i);
+	return pixels;
+}
+
+export function maskFace(pixels: Uint8Array, mask: Uint8Array, size: Rectangle, fallback: Vec3): void {
+	const { width, height } = size;
+	if (mask.length !== width * height || pixels.length !== mask.length * 3) {
+		throw new Error("Face and mask dimensions differ");
+	}
+	if (!mask.some((alpha) => alpha === 255)) return;
+	const channels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+	let count = 0;
+	for (let y = RASTER_PADDING; y < height - RASTER_PADDING; y++) {
+		for (let x = RASTER_PADDING; x < width - RASTER_PADDING; x++) {
+			const i = y * width + x;
+			if (mask[i] === 255) continue;
+			for (const [channel, histogram] of channels.entries()) {
+				const value = pixels[i * 3 + channel] ?? 0;
+				histogram[value] = (histogram[value] ?? 0) + 1;
+			}
+			count++;
+		}
+	}
+	const median = channels.map((histogram) => {
+		const low = Math.floor((count - 1) / 2);
+		const high = Math.floor(count / 2);
+		let seen = 0;
+		let lower = 0;
+		for (const [value, frequency] of histogram.entries()) {
+			if (seen <= low) lower = value;
+			seen += frequency;
+			if (seen > high) return Math.round((lower + value) / 2);
+		}
+		return 0;
+	});
+	const color = count === 0 ? fallback : median;
+	for (const [i, alpha] of mask.entries()) {
+		const x = Math.max(RASTER_PADDING, Math.min(width - 1 - RASTER_PADDING, i % width));
+		const y = Math.max(RASTER_PADDING, Math.min(height - 1 - RASTER_PADDING, Math.floor(i / width)));
+		// Cover both the marked pixels and any padding copied from a marked edge.
+		if (alpha === 255 || mask[y * width + x] === 255) pixels.set(color, i * 3);
+	}
+}
+
+const WINDOW_SPACING = 2.5;
+const FLOOR_HEIGHT = 3.5;
+
+export function genericWall(bounds: RasterBounds, size: Rectangle, color: Vec3, baseHeight: number): Uint8Array {
+	const pixels = flatFace(size, color);
+	const width = size.width - 2 * RASTER_PADDING;
+	const height = size.height - 2 * RASTER_PADDING;
+	const dark = color.map((value) => Math.round(value * 0.45));
+	for (let y = 0; y < size.height; y++) {
+		const row = Math.max(0, Math.min(height - 1, y - RASTER_PADDING));
+		const v = bounds.maxV - ((row + 0.5) * (bounds.maxV - bounds.minV)) / height;
+		const floor = (v - baseHeight) % FLOOR_HEIGHT;
+		if (floor < 0.9 || floor >= 2.6) continue;
+		for (let x = 0; x < size.width; x++) {
+			const col = Math.max(0, Math.min(width - 1, x - RASTER_PADDING));
+			const u = ((col + 0.5) * (bounds.maxU - bounds.minU)) / width;
+			const bay = u % WINDOW_SPACING;
+			if (bay >= 0.65 && bay < 1.85) pixels.set(dark, (y * size.width + x) * 3);
+		}
+	}
+	return pixels;
+}
+
 function prepareTriangle({ points: [a, b, c], uv: [ta, tb, tc], sample }: RasterTriangle) {
 	const abx = b[0] - a[0];
 	const aby = b[1] - a[1];

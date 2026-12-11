@@ -13,7 +13,7 @@ it("limits the whole building to 24 colors and maps each RGB consistently across
 	quantizeBuilding([first, second]);
 	quantizeBuilding([reversed]);
 	const result = [...colors(first), ...colors(second)];
-	expect(new Set(result).size).toBe(24);
+	expect(new Set(result).size).toBeLessThanOrEqual(24);
 	expect(colors(reversed).toReversed()).toEqual(result);
 });
 
@@ -35,8 +35,8 @@ it("stretches the 2nd and 98th brightness percentiles while clipping outliers", 
 	expect(result[100]).toBe("255,255,255");
 });
 
-it("boosts saturation when all pixels have the same brightness", () => {
-	const pixels = Uint8Array.of(110, 100, 90, 110, 100, 90);
+it("moves a building's blue cast toward gray before boosting the remaining saturation", () => {
+	const pixels = Uint8Array.of(80, 100, 150, 80, 100, 150);
 	quantizeBuilding([pixels]);
-	expect(Array.from(pixels)).toEqual([112, 100, 87, 112, 100, 87]);
+	expect(colors(pixels)).toEqual(["99,107,127", "99,107,127"]);
 });

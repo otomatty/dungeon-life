@@ -2,7 +2,10 @@ import type { Vec3 } from "./geo.ts";
 
 const LOW_PERCENTILE = 0.02;
 const HIGH_PERCENTILE = 0.98;
-const SATURATION = 1.25;
+// Remove most of the aerial haze's color cast while retaining some of the source tint.
+const CAST_CORRECTION = 0.7;
+// Restore color separation in low-contrast aerial photos after white balance.
+const SATURATION = 1.35;
 export const MAX_BUILDING_COLORS = 24;
 const CHANNELS = [0, 1, 2] as const;
 type Channel = (typeof CHANNELS)[number];
@@ -98,24 +101,41 @@ function nearest([r, g, b]: Vec3, palette: readonly Vec3[]): Vec3 {
 
 export function quantizeBuilding(faces: readonly Uint8Array[], reserveBare = false): void {
 	const histogram = new Map<number, number>();
+	const sums: [number, number, number] = [0, 0, 0];
 	let total = 0;
 	for (const face of faces) {
 		for (let i = 0; i < face.length; i += 3) {
-			const key = keyOf(face[i] ?? 0, face[i + 1] ?? 0, face[i + 2] ?? 0);
+			const r = face[i] ?? 0;
+			const g = face[i + 1] ?? 0;
+			const b = face[i + 2] ?? 0;
+			sums[0] += r;
+			sums[1] += g;
+			sums[2] += b;
+			const key = keyOf(r, g, b);
 			histogram.set(key, (histogram.get(key) ?? 0) + 1);
 			total++;
 		}
 	}
 	if (total === 0) return;
-	const entries = Array.from(histogram, ([key, count]) => ({ key, count, light: brightness(rgb(key)) }));
+	const neutral = (sums[0] + sums[1] + sums[2]) / 3;
+	const gains = sums.map((sum) => (sum === 0 ? 1 : 1 + CAST_CORRECTION * (neutral / sum - 1)));
+	const entries = Array.from(histogram, ([key, count]) => {
+		const [r, g, b] = rgb(key);
+		const corrected: Vec3 = [r * (gains[0] ?? 1), g * (gains[1] ?? 1), b * (gains[2] ?? 1)];
+		return { key, count, corrected, light: brightness(corrected) };
+	});
 	entries.sort((a, b) => a.light - b.light || a.key - b.key);
 	const low = percentile(entries, Math.floor((total - 1) * LOW_PERCENTILE));
 	const high = percentile(entries, Math.ceil((total - 1) * HIGH_PERCENTILE));
 	const adjusted = new Map<number, number>();
 	const adjustedHistogram = new Map<number, number>();
-	for (const { key, count, light } of entries) {
+	for (const {
+		key,
+		count,
+		light,
+		corrected: [r, g, b],
+	} of entries) {
 		const target = high === low ? light : Math.max(0, Math.min(255, ((light - low) * 255) / (high - low)));
-		const [r, g, b] = rgb(key);
 		const stretched = keyOf(
 			byte(target + (r - light) * SATURATION),
 			byte(target + (g - light) * SATURATION),

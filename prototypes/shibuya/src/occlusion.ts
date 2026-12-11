@@ -9,17 +9,25 @@ import {
 	type PerspectiveCamera,
 } from "three";
 import type { BuildingInfo } from "./shared/chunkFormat.ts";
-import { advanceCutaway, cutawayHeight, shouldCutBuilding } from "./shared/cutaway.ts";
+import { advanceCutaway, CLEAR_FRACTION, cutawayHeight, ditherRadius, shouldCutBuilding } from "./shared/cutaway.ts";
 
-export function buildingOcclusion(material: MeshLambertMaterial, bounds: readonly BuildingInfo["bounds"][]) {
-	const chest = { value: new Vector4() };
+const FRONT_CLEARANCE = 0.05;
+const MAX_IDLE_SCALE = 1.015;
+
+export function buildingOcclusion(
+	material: MeshLambertMaterial,
+	bounds: readonly BuildingInfo["bounds"][],
+	{ width: bodyWidth, height: bodyHeight }: { width: number; height: number },
+) {
+	const body = { value: new Vector4() };
 	const projected = new Vector3();
+	const side = new Vector3();
 	const heights = Float32Array.from(bounds, ({ max }) => max[1]);
 	const cutHeights = new DataTexture(heights, heights.length, 1, RedFormat, FloatType);
 	cutHeights.needsUpdate = true;
 	const buildings = bounds.map((box) => ({ box, progress: 0 }));
 	material.onBeforeCompile = (shader) => {
-		shader.uniforms["heroChest"] = chest;
+		shader.uniforms["heroBody"] = body;
 		shader.uniforms["cutHeights"] = { value: cutHeights };
 		shader.uniforms["interiorColor"] = { value: new Color(0x1b1e24) };
 		shader.vertexShader = shader.vertexShader
@@ -40,7 +48,7 @@ export function buildingOcclusion(material: MeshLambertMaterial, bounds: readonl
 			.replace(
 				"#include <common>",
 				`#include <common>
-				uniform vec4 heroChest;
+				uniform vec4 heroBody;
 				uniform highp sampler2D cutHeights;
 				uniform vec3 interiorColor;
 				flat varying uint vBuildingId;
@@ -57,9 +65,9 @@ export function buildingOcclusion(material: MeshLambertMaterial, bounds: readonl
 				"#include <clipping_planes_fragment>",
 				`#include <clipping_planes_fragment>
 				if (vWorldHeight > texelFetch(cutHeights, ivec2(int(vBuildingId), 0), 0).r) discard;
-				if (1.0 / gl_FragCoord.w <= heroChest.z - 0.5) {
-					float distanceToChest = length(gl_FragCoord.xy - heroChest.xy);
-					float holes = 1.0 - smoothstep(heroChest.w * 0.25, heroChest.w, distanceToChest);
+				if (1.0 / gl_FragCoord.w <= heroBody.z - ${FRONT_CLEARANCE}) {
+					float distanceToBody = length(gl_FragCoord.xy - heroBody.xy);
+					float holes = 1.0 - smoothstep(heroBody.w * ${CLEAR_FRACTION}, heroBody.w, distanceToBody);
 					if (bayer4(gl_FragCoord.xy) < holes) discard;
 				}`,
 			)
@@ -81,6 +89,25 @@ export function buildingOcclusion(material: MeshLambertMaterial, bounds: readonl
 		cutHeights.needsUpdate = true;
 		const depth = -projected.copy(focus).applyMatrix4(camera.matrixWorldInverse).z;
 		projected.copy(focus).project(camera);
-		chest.value.set((projected.x * 0.5 + 0.5) * width, (projected.y * 0.5 + 0.5) * height, depth, height * 0.17);
+		const centerX = projected.x;
+		const centerY = projected.y;
+		side.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(bodyWidth / 2);
+		let radius = 0;
+		let halfWidth = 0;
+		for (const y of [feetY, feetY + bodyHeight * MAX_IDLE_SCALE]) {
+			for (const sign of [-1, 1]) {
+				projected.set(focus.x, y, focus.z).addScaledVector(side, sign).project(camera);
+				const xPixels = ((projected.x - centerX) * width) / 2;
+				const yPixels = ((projected.y - centerY) * height) / 2;
+				radius = Math.max(radius, Math.hypot(xPixels, yPixels));
+				halfWidth = Math.max(halfWidth, Math.abs(xPixels));
+			}
+		}
+		body.value.set(
+			(centerX * 0.5 + 0.5) * width,
+			(centerY * 0.5 + 0.5) * height,
+			depth,
+			ditherRadius(radius, 2 * halfWidth),
+		);
 	};
 }

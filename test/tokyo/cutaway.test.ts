@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { advanceCutaway, cutawayHeight, shouldCutBuilding } from "../../prototypes/shibuya/src/shared/cutaway.ts";
+import {
+	advanceCutaway,
+	CLEAR_FRACTION,
+	cutawayHeight,
+	ditherRadius,
+	shouldCutBuilding,
+} from "../../prototypes/shibuya/src/shared/cutaway.ts";
 import type { BuildingInfo } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 
 const FEET = { x: 0, y: 2, z: 0 };
@@ -8,6 +14,11 @@ const CHEST_HEIGHT = 1;
 const TALL: BuildingInfo["bounds"] = { min: [2, 0, 8], max: [4, 15, 10] };
 
 describe("Shibuya building cutaways", () => {
+	it("fits the projected body plus a full body width of clearance in the solid opening", () => {
+		expect(CLEAR_FRACTION).toBe(0.6);
+		expect(ditherRadius(50, 80) * CLEAR_FRACTION).toBeCloseTo(130);
+	});
+
 	it("cuts a tall building within the corridor between the player and camera", () => {
 		expect(shouldCutBuilding(CAMERA, FEET, CHEST_HEIGHT, TALL)).toBe(true);
 	});

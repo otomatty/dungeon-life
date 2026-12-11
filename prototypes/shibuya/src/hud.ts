@@ -1,7 +1,8 @@
 import type { WebGLRenderer } from "three";
+import { benchStats } from "./shared/bench.ts";
 import type { Point } from "./shared/orbit.ts";
 
-export function createHud(element: HTMLElement) {
+export function createHud(element: HTMLElement, publicData: boolean) {
 	const frames: { at: number; ms: number }[] = [];
 	let previous: number | undefined;
 	const { dataset } = document.body;
@@ -31,7 +32,57 @@ export function createHud(element: HTMLElement) {
 			`${fps.toFixed(1)} FPS · ${average.toFixed(1)} ms 平均 / ${worst.toFixed(1)} ms 最悪`,
 			`描画 ${calls} 回 / ${triangles.toLocaleString("ja-JP")} 三角形 / テクスチャ ${textures}`,
 			`画質 ${quality} · ${width} × ${height}`,
+			...(publicData ? ["データ: 公開用"] : []),
 			`位置 x ${x.toFixed(2)} / z ${z.toFixed(2)}`,
 		].join("\n");
 	};
+}
+
+export function showBenchResult(
+	renderer: WebGLRenderer,
+	quality: string,
+	frameMs: readonly number[],
+	configurations: ReadonlySet<string>,
+) {
+	const { width, height } = renderer.domElement;
+	const gl = renderer.getContext();
+	const debug = gl.getExtension("WEBGL_debug_renderer_info");
+	const gpu: unknown = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : undefined;
+	const result = {
+		...benchStats(frameMs),
+		frameCount: frameMs.length,
+		quality,
+		resolution: { width, height },
+		configurations: [...configurations],
+		capabilities: renderer.capabilities,
+		gpu: typeof gpu === "string" && gpu.length > 0 ? gpu : undefined,
+	};
+	const json = JSON.stringify(result);
+	document.body.dataset["bench"] = json;
+	const panel = document.querySelector<HTMLElement>("#bench-result");
+	const output = panel?.querySelector("textarea");
+	const copy = panel?.querySelector("button");
+	const status = panel?.querySelector<HTMLElement>("[role=status]");
+	if (!panel || !output || !copy || !status) return;
+	output.value = [
+		`平均 FPS　${result.averageFps.toFixed(2)}`,
+		`下位 1% FPS　${result.onePercentLowFps.toFixed(2)}`,
+		`最悪のフレーム　${result.worstFrameMs.toFixed(2)} ms`,
+		`画質 / 解像度　${result.configurations.join(" → ")}`,
+		...(result.gpu === undefined ? [] : [`GPU　${result.gpu}`]),
+		`WebGL　${JSON.stringify(result.capabilities)}`,
+	].join("\n");
+	const copyResult = async () => {
+		try {
+			await navigator.clipboard.writeText(output.value);
+			status.textContent = "コピーしました";
+		} catch {
+			output.select();
+			status.textContent = "結果を選択しました。手動でコピーできます。";
+		}
+	};
+	copy.addEventListener("click", () => {
+		void copyResult();
+	});
+	panel.hidden = false;
 }

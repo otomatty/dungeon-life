@@ -27,6 +27,14 @@ export interface Plane<T> {
 const NORMAL_LIMIT = Math.cos((2 * Math.PI) / 180);
 const ROOF_LIMIT = Math.cos(Math.PI / 4);
 
+export function isRoof({ normal }: Pick<Plane<unknown>, "normal">): boolean {
+	return Math.abs(normal[2]) >= ROOF_LIMIT;
+}
+
+export function faceDensity(plane: Pick<Plane<unknown>, "normal">, wallDensity: number, roofDensity: number): number {
+	return isRoof(plane) ? roofDensity : wallDensity;
+}
+
 export function groupPlanes<T extends { positions: Triangle }>(triangles: readonly T[]): Plane<T>[] {
 	const planes: Plane<T>[] = [];
 	for (const triangle of triangles) {
@@ -39,7 +47,7 @@ export function groupPlanes<T extends { positions: Triangle }>(triangles: readon
 				triangle.positions.every((point) => Math.abs(dot(candidate.normal, subtract(point, candidate.origin))) <= 0.1),
 		);
 		if (!plane) {
-			const roof = Math.abs(normal[2]) >= ROOF_LIMIT;
+			const roof = isRoof({ normal });
 			plane = {
 				triangles: [],
 				normal,

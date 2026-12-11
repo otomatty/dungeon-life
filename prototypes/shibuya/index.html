@@ -25,6 +25,19 @@
 			canvas:active {
 				cursor: grabbing;
 			}
+			body[data-vignette="1"]::before {
+				position: fixed;
+				inset: 0;
+				background: radial-gradient(ellipse at center, transparent 50%, rgb(0 0 0 / 25%));
+				pointer-events: none;
+				content: "";
+			}
+			body[data-benchmark="1"] canvas {
+				cursor: default;
+			}
+			body[data-benchmark="1"] #controls {
+				display: none;
+			}
 			#hud,
 			#controls,
 			footer,
@@ -57,6 +70,31 @@
 				max-width: 35em;
 				transform: translate(-50%, -50%);
 			}
+			#bench-result {
+				position: fixed;
+				top: 50%;
+				left: 50%;
+				width: min(36em, calc(100vw - 4em));
+				max-height: calc(100vh - 4em);
+				padding: 1em;
+				overflow: auto;
+				transform: translate(-50%, -50%);
+				border-radius: 0.3em;
+				background: #17212a;
+			}
+			#bench-result h1 {
+				margin: 0 0 0.5em;
+				font-size: 1.2em;
+			}
+			#bench-result textarea {
+				box-sizing: border-box;
+				width: 100%;
+				margin-bottom: 0.5em;
+				padding: 0.5em;
+				color: inherit;
+				background: #11171f;
+				font: inherit;
+			}
 		</style>
 	</head>
 	<body data-ready="0">
@@ -66,9 +104,15 @@
 		<aside id="controls" aria-label="操作">
 			WASD / 矢印キーで移動<br />
 			Q / E・ドラッグで回転　ホイールで距離<br />
-			R / F で見下ろし角　1 / 2 / 3 で画質
+			R / F で見下ろし角　0 で自動　1 / 2 / 3 で画質
 		</aside>
 		<footer>出典: 国土交通省 PLATEAU(東京都渋谷区 2025 年度)</footer>
+		<section id="bench-result" aria-labelledby="bench-title" hidden>
+			<h1 id="bench-title">ベンチマーク結果</h1>
+			<textarea aria-label="測定結果" rows="12" readonly></textarea>
+			<button type="button">結果をコピー</button>
+			<span role="status"></span>
+		</section>
 		<script type="module" src="/src/main.ts"></script>
 	</body>
 </html>

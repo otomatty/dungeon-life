@@ -1,6 +1,8 @@
 import type { GridSpec, Ground } from "./grid.ts";
 import type { Point } from "./orbit.ts";
 
+export const PLAYER_RADIUS = 0.42;
+
 export interface WalkGrid {
 	grid: GridSpec;
 	ground: Ground;

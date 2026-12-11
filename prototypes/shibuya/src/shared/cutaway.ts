@@ -3,10 +3,15 @@ import type { Point } from "./orbit.ts";
 
 export const CORRIDOR = 2.5;
 export const CUT_HEIGHT = 1.5;
+export const CLEAR_FRACTION = 0.6;
 const CUT_SECONDS = 0.25;
 
 interface Position extends Point {
 	y: number;
+}
+
+export function ditherRadius(bodyRadius: number, bodyWidth: number): number {
+	return (bodyRadius + bodyWidth) / CLEAR_FRACTION;
 }
 
 export function shouldCutBuilding(

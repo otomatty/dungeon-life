@@ -3,6 +3,7 @@ import type { GridSpec, Ground } from "./grid.ts";
 
 export interface BuildingInfo {
 	id: string;
+	kind: "building" | "furniture";
 	name: string | null;
 	usage: string | null;
 	height: number | null;
@@ -35,12 +36,13 @@ export const GROUND_LAYOUT = {
 
 export interface Chunk {
 	version: 1;
+	public?: true;
 	origin: Geodetic;
 	metersPerUnit: number;
 	pixelsPerMeter: number;
 	boundsMeters: { minEast: number; maxEast: number; minNorth: number; maxNorth: number };
 	grid: GridSpec & { cellMeters: 1; pixelsPerMeter: number };
-	atlas: { file: "atlas.png"; size: number };
+	atlas: { file: "atlas.png"; width: number; height: number };
 	buildings: BuildingInfo[];
 	binaries: { buildings: typeof BUILDINGS_LAYOUT; ground: typeof GROUND_LAYOUT };
 }
