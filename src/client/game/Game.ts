@@ -10,7 +10,7 @@ import type { Art } from "./art.ts";
 import { cameraOffset, DEFAULT_CAMERA, DUNGEON_CAMERA, type CameraSettings, type Orientation } from "./camera.ts";
 import { CONVERSATIONS, TEXT } from "./content.ts";
 import { AutoPlay, autoModeFor, type AutoStopReason } from "./dungeon/auto.ts";
-import { BIOMES, DUNGEON, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
+import { BIOMES, DUNGEON, DUNGEON_TEXT, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
 import { DungeonView } from "./dungeon/DungeonView.ts";
 import { Run } from "./dungeon/run.ts";
 import { DungeonStepInput } from "./dungeon/stepInput.ts";
@@ -400,7 +400,7 @@ export class Game {
 		this.post.setNight(0.5);
 		this.ui.setMode("dungeon");
 		this.showFloor(this.run);
-		this.ui.log(`${DUNGEON.name} ${this.run.floor}階`, this.run.turn);
+		this.ui.log(DUNGEON_TEXT.floor(this.run.floor), this.run.turn);
 		this.resize();
 		this.snapCamera();
 	}

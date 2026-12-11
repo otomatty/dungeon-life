@@ -3,6 +3,10 @@
 // The camera always looks north and never turns: every sprite is a flat plane facing south, so
 // only the tilt, the distance and the lens can change.
 
+import { CAMERA_TEXT } from "./content.ts";
+
+export { describeCamera } from "./content.ts";
+
 export interface CameraSettings {
 	/** How steeply the camera looks down, in degrees from horizontal. */
 	pitch: number;
@@ -55,10 +59,10 @@ function preset(id: string, label: string, landscape: CameraSettings): CameraPre
 export const CAMERA_PRESETS: readonly [CameraPreset, ...CameraPreset[]] = [
 	// Low and far away through a long lens: the scene flattens like a miniature, and only a
 	// narrow band around the player stays sharp.
-	preset("standard", "標準", { pitch: 22, distance: 24, fov: 22, blur: 4, focusRange: 9 }),
-	preset("close", "近め", { pitch: 39, distance: 15, fov: 26, blur: 3, focusRange: 5.5 }),
-	preset("overhead", "見下ろし", { pitch: 56, distance: 16, fov: 26, blur: 2.5, focusRange: 6 }),
-	preset("low", "ローアングル", { pitch: 24, distance: 13, fov: 30, blur: 3.5, focusRange: 4.5 }),
+	preset("standard", CAMERA_TEXT.presets.standard, { pitch: 22, distance: 24, fov: 22, blur: 4, focusRange: 9 }),
+	preset("close", CAMERA_TEXT.presets.close, { pitch: 39, distance: 15, fov: 26, blur: 3, focusRange: 5.5 }),
+	preset("overhead", CAMERA_TEXT.presets.overhead, { pitch: 56, distance: 16, fov: 26, blur: 2.5, focusRange: 6 }),
+	preset("low", CAMERA_TEXT.presets.low, { pitch: 24, distance: 13, fov: 30, blur: 3.5, focusRange: 4.5 }),
 ];
 
 export const DEFAULT_CAMERA: Record<Orientation, CameraSettings> = CAMERA_PRESETS[0].settings;
@@ -114,10 +118,4 @@ function isFiniteNumber(value: unknown): value is number {
 export function cameraOffset(settings: CameraSettings): { y: number; z: number } {
 	const pitch = (settings.pitch * Math.PI) / 180;
 	return { y: settings.distance * Math.sin(pitch), z: settings.distance * Math.cos(pitch) };
-}
-
-/** One line of text with every value, for sharing a setting someone likes. */
-export function describeCamera(settings: CameraSettings, orientation: Orientation): string {
-	const screen = orientation === "portrait" ? "縦画面" : "横画面";
-	return `${screen}: 角度 ${settings.pitch}° / 距離 ${settings.distance} / 画角 ${settings.fov}° / ぼかし ${settings.blur} / ピント幅 ${settings.focusRange}`;
 }

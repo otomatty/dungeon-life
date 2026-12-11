@@ -1,5 +1,7 @@
 // In-game text. Kept apart from the game logic so it is easy to edit or translate.
 
+import type { CameraSettings, Orientation } from "./camera.ts";
+
 export interface Conversation {
 	speaker: string;
 	lines: readonly string[];
@@ -60,6 +62,7 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 };
 
 export const TEXT = {
+	startupError: "ゲームを開始できませんでした。ページを読み込み直すか、別のブラウザでお試しください。",
 	townName: "崖のふもとの村",
 	bag: "持ち物",
 	helpTown: "移動  WASD / 矢印キー",
@@ -88,3 +91,19 @@ export const TEXT = {
 	cleared: (gold: number) => `苔むす遺跡を踏破した！ ${gold}Gを持ち帰った。`,
 	dead: (gold: number) => `力尽きて町へ運ばれた。道具を失い、持ち帰れたのは${gold}Gだけだった。`,
 } as const;
+
+export const CAMERA_TEXT = {
+	labels: { pitch: "角度", distance: "距離", fov: "画角", blur: "ぼかし", focusRange: "ピント幅" },
+	presets: { standard: "標準", close: "近め", overhead: "見下ろし", low: "ローアングル" },
+	copy: "値をコピー",
+	copied: "コピーしました",
+	selectText: "上の文字を選択してください",
+	reset: "初期値に戻す",
+	close: "閉じる",
+} as const;
+
+/** One line of text with every value, for sharing a setting someone likes. */
+export function describeCamera(settings: CameraSettings, orientation: Orientation): string {
+	const screen = orientation === "portrait" ? "縦画面" : "横画面";
+	return `${screen}: 角度 ${settings.pitch}° / 距離 ${settings.distance} / 画角 ${settings.fov}° / ぼかし ${settings.blur} / ピント幅 ${settings.focusRange}`;
+}

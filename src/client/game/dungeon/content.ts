@@ -123,6 +123,29 @@ export const DUNGEON = {
 	floors: 10,
 };
 
+export const DUNGEON_TEXT = {
+	floor: (floor: number) => `${DUNGEON.name} ${floor}階`,
+	recallBlocked: "主の気配に阻まれて、巻物が働かない。",
+	ateBread: "パンを食べた。",
+	litTorch: "新しい松明に火をつけた。",
+	readRecall: "帰還の巻物を読んだ。",
+	critical: "会心の一撃！",
+	defeatedMob: (name: string) => `${name}を倒した。`,
+	pickedUpGold: (gold: number) => `${gold}Gを拾った。`,
+	gateAppeared: "奥に帰還の門が現れた。",
+	gateAndStairsAppeared: "奥に帰還の門と、下り階段が現れた。",
+	levelUp: (level: number) => `レベルが${level}に上がった！`,
+	mimicAwoke: "宝箱が牙をむいた！ ミミックだ！",
+	openedChest: (gold: number, item: string) => `宝箱を開けた。${gold}Gと${item}を手に入れた。`,
+	hungry: "お腹がすいてきた。",
+	starving: "空腹で目が回る……。",
+	torchReplaced: "松明が燃えつきた。新しい松明に火をつけた。",
+	torchOut: "松明が燃えつきた。あたりが見えない。",
+	starved: "空腹で力尽きた……。",
+	defeatedByMob: (name: string) => `${name}に倒された……。`,
+	mobCalledForHelp: (name: string) => `${name}が仲間を呼んだ！`,
+} as const;
+
 /** How much tougher monsters are at a given depth (1 on the first floor). */
 export const healthScale = (depth: number) => (1 + 0.22 * (depth - 1) + 0.012 * (depth - 1) ** 2) * 1.03 ** (depth - 1);
 export const attackScale = (depth: number) => (1 + 0.14 * (depth - 1) + 0.003 * (depth - 1) ** 2) * 1.02 ** (depth - 1);

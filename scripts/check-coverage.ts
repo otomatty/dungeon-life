@@ -3,6 +3,7 @@
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { RENDERING_FILES } from "./rendering-files.ts";
 
 // 基準は 2026-12-10 に istanbul で測った値をもとにしている。
 // 計算の基準は、測った値の小数点以下を切り捨てたもの。測った値は、文 948/953 (99.48%)、分岐 541/558 (96.95%)、関数 183/183 (100.00%)、行 791/792 (99.87%)。
@@ -20,26 +21,6 @@ const RENDERING_MINIMUM = {
 	functions: 76,
 	lines: 75,
 };
-
-// three.js や DOM に依存し、Workers のテストからは読み込めないファイル。これ以外の src/**/*.ts はすべて「計算」。
-const RENDERING_FILES = [
-	"src/client/cameraPanel.ts",
-	"src/client/game/Actor.ts",
-	"src/client/game/Game.ts",
-	"src/client/game/art.ts",
-	"src/client/game/dungeon/DungeonView.ts",
-	"src/client/game/houses.ts",
-	"src/client/game/input.ts",
-	"src/client/game/lighting.ts",
-	"src/client/game/post.ts",
-	"src/client/game/props.ts",
-	"src/client/game/spriteMesh.ts",
-	"src/client/game/terrain.ts",
-	"src/client/game/texture.ts",
-	"src/client/main.ts",
-	"src/client/screen.ts",
-	"src/client/ui.ts",
-];
 
 const METRICS = ["statements", "branches", "functions", "lines"] as const;
 const METRIC_LABEL = {

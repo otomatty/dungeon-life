@@ -286,22 +286,23 @@ GitHub Actions はプルリクエストと `main` への push で `bun run check
 
 ## コマンド
 
-| コマンド                        | 内容                                                                    |
-| ------------------------------- | ----------------------------------------------------------------------- |
-| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                |
-| `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントの確認 |
-| `bun run test`                  | テスト(Workers ランタイム + ブラウザ)                                   |
-| `bun run test:workers`          | Workers ランタイムのテストだけ(`test/*.test.ts`)                        |
-| `bun run test:browser`          | ブラウザ(Chromium)のテストだけ(`test/browser/`)                         |
-| `bun run e2e`                   | 通しのテスト(実際のブラウザで町から迷宮まで遊ぶ。`e2e/`)                |
-| `bun run test:coverage`         | テストとカバレッジ。区分の基準を下回ると失敗する                        |
-| `bun run autoplay`              | 迷宮の自動プレイと集計。[使い方と記録](docs/autoplay.md)                |
-| `bun run format`                | 整形                                                                    |
-| `bun run build`                 | 本番ビルド                                                              |
-| `bun run deploy`                | Cloudflare へデプロイ                                                   |
-| `bun run db:local`              | ローカル D1 にマイグレーションを適用                                    |
-| `bun run art`                   | 仮の絵の PNG をすべて描き直す                                           |
-| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                                                |
+| コマンド                        | 内容                                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| `bun run dev`                   | 開発サーバー(Workers ランタイム上で動く)                                            |
+| `bun run check`                 | 型チェック + 整形チェック + リント(警告もエラー) + 無効化コメントと独自ルールの確認 |
+| `bun run lint:rules`            | 独自の Lint ルールのテスト                                                          |
+| `bun run test`                  | テスト(Workers ランタイム + ブラウザ)                                               |
+| `bun run test:workers`          | Workers ランタイムのテストだけ(`test/*.test.ts`)                                    |
+| `bun run test:browser`          | ブラウザ(Chromium)のテストだけ(`test/browser/`)                                     |
+| `bun run e2e`                   | 通しのテスト(実際のブラウザで町から迷宮まで遊ぶ。`e2e/`)                            |
+| `bun run test:coverage`         | テストとカバレッジ。区分の基準を下回ると失敗する                                    |
+| `bun run autoplay`              | 迷宮の自動プレイと集計。[使い方と記録](docs/autoplay.md)                            |
+| `bun run format`                | 整形                                                                                |
+| `bun run build`                 | 本番ビルド                                                                          |
+| `bun run deploy`                | Cloudflare へデプロイ                                                               |
+| `bun run db:local`              | ローカル D1 にマイグレーションを適用                                                |
+| `bun run art`                   | 仮の絵の PNG をすべて描き直す                                                       |
+| `bun run import-kit <フォルダ>` | 素材キットの絵を取り込む                                                            |
 
 試すときに便利なアドレスの指定(迷宮に入るときに効きます):
 
@@ -373,8 +374,11 @@ scripts/
   autoplay.ts        種を指定して迷宮の自動プレイをまとめて実行する
   check-coverage.ts       カバレッジを区分の基準と照らし、下回ったら失敗にする
   check-lint-comments.ts  Lint の無効化コメントにルール名と理由があるかの検査
+  check-lint-rules.ts     独自の Lint ルールのテスト
+  lint/game-plugin.ts    ゲーム向けの Oxlint JS プラグイン
   cloud-setup.sh     Claude Code のクラウド環境のセットアップ
   migrate-local.ts   ローカルの D1 にテーブルを作る
+  rendering-files.ts カバレッジと Lint で使う「描画と UI」のファイル一覧
 e2e/                 通しのテスト(Playwright)。共通の道具は game.ts、エラーを失敗にする fixtures.ts
 test/                テスト(Workers ランタイムで動く計算のテスト)
   browser/           ブラウザ(Chromium)で動く画面の部品のテストと、その共通のヘルパー(page.ts)
