@@ -185,6 +185,8 @@ Lint では `any` とその危険な使い方、非 null アサーション (`!`
 - `game/no-alloc-in-update` (5) は、`update` で始まる関数・メソッドと `Game.ts` の `frame` の中で three.js の数学の型を `new` することを禁止する。入れ子の関数も含む。使い回す値をフィールドやモジュールの定数に持つ。
 - `game/text-in-content` (7) は、日本語を含む文字列とテンプレートリテラルを `content.ts` に置くよう求める。迷宮の `autoplay.ts`・`autoplayStats.ts` と例外の引数は対象外。
 
+ルール 6(後片付け)はブラウザのテスト `test/browser/dungeonViewMemory.test.ts` で確かめる。階を作り直したり石を替えたりしても、`renderer.info.memory` のジオメトリとテクスチャの数が増えないことを見る。`DungeonView` で階ごとに作る物を足したら、階を作り直すときに `dispose` する。この検査は `bun run test` で行う。
+
 Oxlint の JS プラグインは alpha で semver の対象外。Oxlint (vite-plus) を上げたら、`bun run check` で独自ルールのテストが通ることを確かめる。
 
 Oxlint のプラグインは `typescript`、`unicorn`、`oxc`、`import`、`promise`、`vitest` を使う。
