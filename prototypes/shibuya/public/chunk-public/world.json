@@ -1,5 +1,5 @@
 {
-	"version": 3,
+	"version": 4,
 	"center": {
 		"latitude": 35.6595,
 		"longitude": 139.7005,
@@ -15,6 +15,7 @@
 		"pixelsPerMeter": 4
 	},
 	"ground": "ground.bin",
+	"deck": "deck.bin",
 	"terrain": {
 		"offset": -15.21882700920105,
 		"minHeight": -5.015682697296143,

@@ -3,7 +3,7 @@ import type { GridSpec, Ground } from "./grid.ts";
 
 export interface BuildingInfo {
 	id: string;
-	kind: "building" | "furniture";
+	kind: "building" | "furniture" | "bridge";
 	name: string | null;
 	usage: string | null;
 	height: number | null;
@@ -55,11 +55,12 @@ export interface Chunk {
 }
 
 export interface World {
-	version: 3;
+	version: 4;
 	center: Geodetic;
 	metersPerUnit: number;
 	grid: GridSpec & { cellMeters: 1; pixelsPerMeter: number };
 	ground: "ground.bin";
+	deck: "deck.bin";
 	terrain: { offset: number; minHeight: number; maxHeight: number; elevatedCells: number };
 	chunks: ChunkLocation[];
 	attribution: string;
@@ -91,7 +92,7 @@ export function chunkLocations(grid: GridSpec): ChunkLocation[] {
 }
 
 export function readWorld(data: unknown): World {
-	if (!isObject(data) || data["version"] !== 3 || data["ground"] !== "ground.bin") {
+	if (!isObject(data) || data["version"] !== 4 || data["ground"] !== "ground.bin" || data["deck"] !== "deck.bin") {
 		throw new Error("world.json の形式が不正です");
 	}
 	const { center, metersPerUnit, grid, terrain, chunks, attribution } = data;
@@ -161,7 +162,7 @@ export function readWorld(data: unknown): World {
 	}
 
 	return {
-		version: 3,
+		version: 4,
 		center: { latitude: center["latitude"], longitude: center["longitude"], height: center["height"] },
 		metersPerUnit,
 		grid: {
@@ -173,6 +174,7 @@ export function readWorld(data: unknown): World {
 			pixelsPerMeter: 4,
 		},
 		ground: "ground.bin",
+		deck: "deck.bin",
 		terrain: {
 			offset: terrain["offset"],
 			minHeight: terrain["minHeight"],

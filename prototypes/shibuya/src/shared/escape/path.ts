@@ -1,4 +1,5 @@
-import { gridIndex } from "../grid.ts";
+import { cellAt, cellCenter, cellStep, deckHeight, type Level } from "../deck.ts";
+import { neighbors } from "../grid.ts";
 import type { Point } from "../orbit.ts";
 import { canStand, PLAYER_RADIUS, type WalkGrid } from "../walk.ts";
 import { distanceBetween, type Fear, inSafety, SAFETY_RADIUS } from "./rules.ts";
@@ -8,7 +9,7 @@ const REBUILD_SECONDS = 0.5;
 const SEARCH_RADIUS = 64;
 const SPAWN_MIN = 25;
 const SPAWN_MAX = 45;
-const CACHED = 16;
+type PathPoint = Point & { level?: Level };
 const WATCHED_SPEED_FACTOR = 0.15;
 export const CATCH_RADIUS = 0.9;
 
@@ -26,65 +27,74 @@ function distanceToSegment(point: Point, a: Point, b: Point): number {
 export class EscapePath {
 	private readonly distances: Int32Array;
 	private visited = 0;
-	private readonly edges: Uint8Array;
+	private readonly edges: Int32Array;
 	private readonly safeCells: Uint8Array;
 	private readonly exposedEdges: Uint8Array;
 	private readonly queue: Int32Array;
 	private readonly standable: Int8Array;
+	private readonly size: number;
 
 	constructor(
 		private readonly map: WalkGrid,
 		private readonly lamps: readonly Point[],
 	) {
-		const size = map.grid.width * map.grid.height;
-		this.edges = new Uint8Array(size);
-		this.safeCells = new Uint8Array(size);
-		this.exposedEdges = new Uint8Array(size);
-		this.queue = new Int32Array(size);
-		this.standable = new Int8Array(size);
-		this.distances = new Int32Array(size).fill(-1);
+		this.size = map.grid.width * map.grid.height;
+		const states = this.size * (map.deck ? 2 : 1);
+		this.edges = new Int32Array(states * 4).fill(-2);
+		this.safeCells = new Uint8Array(states);
+		this.exposedEdges = new Uint8Array(states);
+		this.queue = new Int32Array(states);
+		this.standable = new Int8Array(states);
+		this.distances = new Int32Array(states).fill(-1);
 	}
 
-	private canUse(index: number, point: Point): boolean {
-		if (this.standable[index] === 0) this.standable[index] = canStand(this.map, point, PLAYER_RADIUS) ? 1 : -1;
+	private canUse(index: number, point: PathPoint): boolean {
+		if (this.standable[index] === 0) {
+			const allowed =
+				point.level === 1
+					? Number.isFinite(deckHeight(this.map.deck, index % this.size))
+					: canStand(this.map, point, PLAYER_RADIUS);
+			this.standable[index] = allowed ? 1 : -1;
+			this.safeCells[index] = inSafety(point, this.lamps) ? 1 : 0;
+		}
 		return this.standable[index] === 1;
 	}
 
-	private cacheEdges(index: number, a: Point): void {
-		let edges = CACHED;
-		let exposed = 0;
-		for (const dir of DIRECTIONS) {
-			const neighbor = this.neighbor(index, dir);
-			const b = this.point(neighbor);
-			if (b === undefined || !this.canUse(neighbor, b)) continue;
-			if (!canStand(this.map, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, PLAYER_RADIUS)) continue;
-			edges |= 1 << dir;
-			if (!this.lamps.some((lamp) => distanceToSegment(lamp, a, b) <= SAFETY_RADIUS)) exposed |= 1 << dir;
+	private cacheEdges(index: number): void {
+		const a = this.point(index);
+		if (!a || this.edges[index * 4] !== -2) return;
+		const cell = index % this.size;
+		for (const [dir, neighbor] of neighbors(cell, this.map.grid.width).entries()) {
+			const level = cellStep(this.map, cell, neighbor, a.level ?? 0);
+			const next = level === undefined ? -1 : neighbor + level * this.size;
+			this.edges[index * 4 + dir] = next;
+			const b = this.point(next);
+			if (!b) continue;
+			const middle = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+			const from = a.level === 1 ? middle : a;
+			const to = b.level === 1 ? middle : b;
+			const exposed =
+				(a.level === 1 && b.level === 1) ||
+				!this.lamps.some((lamp) => distanceToSegment(lamp, from, to) <= SAFETY_RADIUS);
+			if (exposed) this.exposedEdges[index] = (this.exposedEdges[index] ?? 0) | (1 << dir);
 		}
-		this.edges[index] = edges;
-		this.exposedEdges[index] = exposed;
-		this.safeCells[index] = inSafety(a, this.lamps) ? 1 : 0;
 	}
 
-	private neighbor(index: number, dir: number): number {
-		const width = this.map.grid.width;
-		if (dir === 0) return index % width > 0 ? index - 1 : -1;
-		if (dir === 1) return index % width < width - 1 ? index + 1 : -1;
-		return dir === 2 ? index - width : index + width;
-	}
-
-	point(index: number): Point | undefined {
+	point(index: number): PathPoint | undefined {
 		if (index < 0 || index >= this.distances.length) return undefined;
-		const { grid, metersPerUnit } = this.map;
-		return {
-			x: (grid.minEast + (index % grid.width) + 0.5) / metersPerUnit,
-			z: (Math.floor(index / grid.width) - grid.maxNorth + 0.5) / metersPerUnit,
-		};
+		const point = cellCenter(this.map, index % this.size);
+		return index < this.size ? point : { ...point, level: 1 };
 	}
 
-	cell(point: Point): number {
+	levelAlong(point: Point, from: PathPoint, to: PathPoint): Level {
+		return (cellAt(this.map, point) === cellAt(this.map, to) ? to.level : from.level) ?? 0;
+	}
+
+	cell(point: PathPoint): number {
 		const { grid, metersPerUnit } = this.map;
-		const index = gridIndex(grid, point.x * metersPerUnit, -point.z * metersPerUnit);
+		const offset = (point.level ?? 0) * this.size;
+		const cell = cellAt(this.map, point);
+		const index = cell < 0 ? -1 : cell + offset;
 		const center = this.point(index);
 		if (center && this.canUse(index, center)) return index;
 		const col = point.x * metersPerUnit - grid.minEast - 0.5;
@@ -96,7 +106,7 @@ export class EscapePath {
 			for (let x = Math.max(0, Math.ceil(col - range)); x <= Math.min(grid.width - 1, col + range); x++) {
 				const distance = Math.hypot(x - col, y - row) / metersPerUnit;
 				if (distance >= best) continue;
-				const candidate = y * grid.width + x;
+				const candidate = y * grid.width + x + offset;
 				const at = this.point(candidate);
 				if (at && this.canUse(candidate, at)) {
 					closest = candidate;
@@ -108,7 +118,7 @@ export class EscapePath {
 	}
 
 	// The returned distances are valid until the next rebuild.
-	field(player: Point, respectSafety = true): Int32Array {
+	field(player: PathPoint, respectSafety = true): Int32Array {
 		const field = this.distances;
 		for (let i = 0; i < this.visited; i++) field[this.queue[i] ?? -1] = -1;
 		this.visited = 0;
@@ -124,32 +134,36 @@ export class EscapePath {
 		let tail = 1;
 		for (let head = 0; head < tail; head++) {
 			const current = this.queue[head] ?? -1;
-			if (!((this.edges[current] ?? 0) & CACHED)) {
-				const center = this.point(current);
-				if (center) this.cacheEdges(current, center);
-			}
 			const cost = (field[current] ?? -1) + 1;
-			// The reverse search can leave the player's light, but must never enter another light.
-			// The exact player position and its cell center may straddle the boundary.
-			const fromInside =
-				(current === origin && this.safeCells[origin] === 1) || (safeOrigin && this.safeCells[current] === 1);
-			const edges = (respectSafety && !fromInside ? this.exposedEdges[current] : this.edges[current]) ?? 0;
-			for (const dir of DIRECTIONS) {
-				if (!(edges & (1 << dir))) continue;
-				const next = this.neighbor(current, dir);
-				if (field[next] !== -1) continue;
-				const dx = (next % grid.width) - playerCol;
-				const dz = Math.floor(next / grid.width) - playerRow;
+			// Walk incoming edges so the field guides the hunter along valid outgoing moves.
+			const inside =
+				respectSafety &&
+				((current === origin && this.safeCells[origin] === 1) || (safeOrigin && this.safeCells[current] === 1));
+			const cell = current % this.size;
+			for (const [dir, adjacent] of neighbors(cell, grid.width).entries()) {
+				if (adjacent < 0 || adjacent >= this.size) continue;
+				const dx = (adjacent % grid.width) - playerCol;
+				const dz = Math.floor(adjacent / grid.width) - playerRow;
 				if (dx * dx + dz * dz > radiusSquared) continue;
-				field[next] = cost;
-				this.queue[tail++] = next;
+				const back = dir ^ 1;
+				for (let next = adjacent; next < field.length; next += this.size) {
+					if (field[next] !== -1) continue;
+					const point = this.point(next);
+					if (!point || !this.canUse(next, point)) continue;
+					this.cacheEdges(next);
+					if (this.edges[next * 4 + back] !== current) continue;
+					// The distance field can escape the player's light without routing through other lights.
+					if (respectSafety && !inside && !((this.exposedEdges[next] ?? 0) & (1 << back))) continue;
+					field[next] = cost;
+					this.queue[tail++] = next;
+				}
 			}
 		}
 		this.visited = tail;
 		return field;
 	}
 
-	spawn(player: Point, watched: (point: Point) => boolean): number {
+	spawn(player: Point, watched: (point: PathPoint) => boolean): number {
 		let farthest = -1;
 		let best = -Infinity;
 		let fallback = -1;
@@ -177,10 +191,11 @@ export class EscapePath {
 		let best = field[from] ?? -1;
 		if (best < 0) return from;
 		let next = from;
+		this.cacheEdges(from);
 		const edges = this.exposedEdges[from] ?? 0;
 		for (const dir of DIRECTIONS) {
 			if (!(edges & (1 << dir))) continue;
-			const neighbor = this.neighbor(from, dir);
+			const neighbor = this.edges[from * 4 + dir] ?? -1;
 			const cost = field[neighbor] ?? -1;
 			if (cost >= 0 && cost < best) {
 				next = neighbor;
@@ -192,7 +207,7 @@ export class EscapePath {
 }
 
 export class Pursuer {
-	position: Point | undefined;
+	position: PathPoint | undefined;
 	private current = -1;
 	private target = -1;
 	private field: Int32Array | undefined;
@@ -211,8 +226,8 @@ export class Pursuer {
 		seconds: number,
 		minutes: number,
 		fear: Fear,
-		player: Point,
-		watched: (point: Point) => boolean,
+		player: PathPoint,
+		watched: (point: PathPoint) => boolean,
 		elapsed = seconds,
 	): void {
 		this.sinceField += elapsed;
@@ -242,10 +257,12 @@ export class Pursuer {
 			const distance = distanceBetween(position, destination);
 			if (remaining < distance) {
 				const ratio = remaining / distance;
-				position = {
+				const point = {
 					x: position.x + (destination.x - position.x) * ratio,
 					z: position.z + (destination.z - position.z) * ratio,
 				};
+				const level = this.path.levelAlong(point, center, destination);
+				position = level === 1 ? { ...point, level } : point;
 				break;
 			}
 			position = destination;

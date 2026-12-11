@@ -18,6 +18,7 @@ import {
 	type PerspectiveCamera,
 } from "three";
 import type { loadScene } from "../scene.ts";
+import { layerHeight, type Level } from "../shared/deck.ts";
 import type { Point } from "../shared/orbit.ts";
 import { groundHeight, type WalkGrid } from "../shared/walk.ts";
 import { shadowEnd, type EscapePlaces } from "../shared/escape/places.ts";
@@ -288,9 +289,11 @@ export function createEscapeView(city: City, places: EscapePlaces) {
 	objects.add(figure);
 	const projection = new Vector3();
 	return {
-		watched(point: Point, player: Point, sight: number, camera: PerspectiveCamera) {
+		watched(point: Point & { level?: Level }, player: Point, sight: number, camera: PerspectiveCamera) {
 			if (Math.hypot(point.x - player.x, point.z - player.z) > sight) return false;
-			projection.set(point.x, groundHeight(walkMap, point) + SILHOUETTE_HEIGHT / 2, point.z).project(camera);
+			projection
+				.set(point.x, layerHeight(walkMap, { ...point, level: point.level ?? 0 }) + SILHOUETTE_HEIGHT / 2, point.z)
+				.project(camera);
 			return Math.abs(projection.x) <= 1 && Math.abs(projection.y) <= 1 && Math.abs(projection.z) <= 1;
 		},
 		update(
@@ -299,14 +302,15 @@ export function createEscapeView(city: City, places: EscapePlaces) {
 			minutes: number,
 			distance: number,
 			yaw: number,
-			pursuer: Point | undefined,
+			pursuer: (Point & { level?: Level }) | undefined,
 			aligned: boolean,
 			progress: readonly number[],
 			open: boolean,
+			fogEnd: number,
 		) {
 			const sight = visibleDistance(minutes);
-			fog.near = distance + sight * 0.4;
-			fog.far = distance + sight;
+			fog.near = Math.min(distance + sight * 0.4, fogEnd * 0.9);
+			fog.far = fogEnd;
 			light.position.set(player.x, groundY + 1.7, player.z);
 			for (const group of signs) group.rotation.y = yaw;
 			shadow.draw(places.pillar, shadowEnd(places, minutes));
@@ -320,7 +324,7 @@ export function createEscapeView(city: City, places: EscapePlaces) {
 			veil.visible = !open;
 			figure.visible = !!pursuer;
 			if (pursuer) {
-				figure.position.set(pursuer.x, groundHeight(walkMap, pursuer), pursuer.z);
+				figure.position.set(pursuer.x, layerHeight(walkMap, { ...pursuer, level: pursuer.level ?? 0 }), pursuer.z);
 				figure.rotation.y = yaw;
 			}
 		},

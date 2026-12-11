@@ -83,10 +83,20 @@ it("validates the world manifest and rejects missing or misplaced chunks", () =>
 	expect(readWorld({ ...world, grid: smaller, chunks: chunkLocations(smaller) }).chunks).toHaveLength(2);
 	expect(() => readWorld({ ...world, ground: "../ground.bin" })).toThrow("world.json");
 	expect(() => readWorld({ ...world, version: 2 })).toThrow("world.json");
+	expect(() => readWorld({ ...world, version: 3 })).toThrow("world.json");
+	expect(() => readWorld({ ...world, deck: undefined })).toThrow("world.json");
 	expect(() => readWorld({ ...world, chunks: [...world.chunks.slice(1), world.chunks[1]] })).toThrow("world.json");
 	expect(() => readWorld({ ...world, chunks: world.chunks.slice(1) })).toThrow("world.json");
 	expect(() => readWorld({ ...world, chunks: world.chunks.map((entry) => ({ ...entry, maxNorth: 0 })) })).toThrow(
 		"world.json",
 	);
 	expect(() => readWorld({ ...world, terrain: { ...world.terrain, offset: NaN } })).toThrow("world.json");
+});
+
+it("cuts obstructing building surfaces above the player and preserves surfaces at foot height", () => {
+	const building = { min: [-2, 1, -2], max: [2, 1.5, 8] } as const;
+	const camera = { x: 0, y: 2.8, z: 10 };
+	expect(shouldCutBuilding(camera, { x: 0, y: 0, z: 0 }, 0.8, building)).toBe(true);
+	expect(shouldCutBuilding(camera, { x: 0, y: 1.5, z: 0 }, 0.8, building)).toBe(false);
+	expect(cutawayHeight(building.max[1], 1.5, 1)).toBe(1.5);
 });

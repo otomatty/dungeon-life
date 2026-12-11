@@ -1,3 +1,18 @@
+import {
+	cellCenter,
+	cellStep,
+	reachableLayers,
+	walkLayers,
+	writeDeck,
+} from "../../prototypes/shibuya/src/shared/deck.ts";
+import {
+	addDeckStairs,
+	entranceGroups,
+	pruneDeck,
+	rasterDeck,
+	surfaceUp,
+} from "../../prototypes/shibuya/src/shared/deckBuild.ts";
+import { BRIDGE_SHEET, loadBridges, stairTriangles } from "./bridges.ts";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import {
@@ -22,6 +37,7 @@ import {
 	footprintMinHeight,
 	markCliffs,
 	median,
+	neighbors,
 	sampleTriangle,
 } from "../../prototypes/shibuya/src/shared/grid.ts";
 import type { Ground, RoadTriangle } from "../../prototypes/shibuya/src/shared/grid.ts";
@@ -95,8 +111,10 @@ function modelChunk(triangles: readonly DecodedTriangle[]): string | undefined {
 			maxNorth = Math.max(maxNorth, north);
 		}
 	}
-	const east = (minEast + maxEast) / 2;
-	const north = (minNorth + maxNorth) / 2;
+	return chunkAt((minEast + maxEast) / 2, (minNorth + maxNorth) / 2);
+}
+
+function chunkAt(east: number, north: number): string | undefined {
 	return CHUNKS.find(
 		({ minEast: west, maxNorth: top, size }) =>
 			east >= west && east < west + size && north <= top && north > top - size,
@@ -163,6 +181,7 @@ function atlasLayout(
 	}[],
 	density: number,
 	roofDensity: number,
+	bridges: boolean,
 ) {
 	const sourceLayouts = buildings.map(({ tags, planes }) => layoutBuilding(planes, density, roofDensity, tags.kind));
 	const layouts = buildings.map(({ tags, planes, generic }, index) => {
@@ -170,7 +189,7 @@ function atlasLayout(
 		if (!source) throw new Error("Missing source sheet layout");
 		return generic && tags.kind === "building" ? layoutBuilding(planes, density, roofDensity, tags.kind, true) : source;
 	});
-	return { sourceLayouts, layouts, ...packAtlas(layouts) };
+	return { sourceLayouts, layouts, ...packAtlas(bridges ? [...layouts, BRIDGE_SHEET] : layouts) };
 }
 
 function chunkJson(chunk: Chunk): string {
@@ -211,12 +230,13 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 	const models = [...buildings.values(), ...furniture.values()];
 	const collision = [...buildings.values()].flatMap(({ triangles }) => triangles.map(({ positions }) => positions));
 	const shift = ([east, north, up]: Vec3): Vec3 => [east, north, up - origin.height];
-	const { ground, terrain, roadHeights } = buildGround(
+	const { ground, terrain, roadHeights, underpassCells } = buildGround(
 		GRID,
 		roads.map(({ positions: [a, b, c], kind }) => ({ positions: [shift(a), shift(b), shift(c)], kind })),
 		collision,
 		await loadDem(GRID),
 	);
+	console.log(`Road underpasses: ${underpassCells} cells opened`);
 	const walkMap = { grid: GRID, ground, metersPerUnit: METERS_PER_UNIT };
 	const start = { x: 0, z: 0 };
 	const before = reachableCells(walkMap, start, PLAYER_RADIUS);
@@ -244,6 +264,91 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 			if (lost > 0) console.log(`${id}: lost ${lost} reachable cells (${roadsLost} road)`);
 		}
 	}
+	const bridges = (await loadBridges(enuFrame(origin))).filter(({ triangles }) => modelChunk(triangles) !== undefined);
+	const walkableBridges = bridges.filter(({ walkable }) => walkable);
+	const deck = rasterDeck(
+		GRID,
+		ground,
+		walkableBridges.map(({ triangles }) => triangles.map(({ positions }) => positions)),
+	);
+	const overhead = rasterDeck(
+		GRID,
+		ground,
+		bridges.filter(({ walkable }) => !walkable).map(({ triangles }) => triangles.map(({ positions }) => positions)),
+	).heights;
+	const deckMap = { ...walkMap, deck };
+	const dataLandings = deck.flags.reduce((count, flag) => count + flag, 0);
+	const groundLandings = deck.flags.reduce((count, flag, cell) => count + (after[cell] === 1 ? flag : 0), 0);
+	console.log(`Data landings on connected ground: ${groundLandings}/${dataLandings} cells`);
+	const generatedStairs = addDeckStairs(GRID, ground, deck, after, overhead).flatMap(({ stairs }) => stairs);
+	const { kept, removed } = pruneDeck(GRID, deck, reachableLayers(deckMap, start));
+	const visited = reachableLayers(deckMap, start);
+	const bridgeChunks = new Map<string, BridgePart[]>();
+	for (const { id, name, triangles } of bridges) splitBridge(bridgeChunks, id, name, triangles);
+	const coordinate = (cell: number) => {
+		const { x, z } = cellCenter(deckMap, cell);
+		return `(${x.toFixed(3)}, ${z.toFixed(3)})`;
+	};
+	const approach = (cell: number) => {
+		const destination = cellCenter(deckMap, cell);
+		return neighbors(cell, GRID.width).find((from) => {
+			if (visited[from] !== 1 || cellStep(deckMap, from, cell, 0) !== 1) return false;
+			const point = cellCenter(deckMap, from);
+			return (
+				walkLayers(
+					deckMap,
+					{ ...point, level: 0 },
+					{
+						x: destination.x - point.x,
+						z: destination.z - point.z,
+					},
+				).level === 1
+			);
+		});
+	};
+	for (const [index, cells] of kept.entries()) {
+		const member = new Set(cells);
+		const heights = cells.map((cell) => deck.heights[cell] ?? NaN);
+		const original = entranceGroups(
+			GRID,
+			deck,
+			cells.filter((cell) => (deck.owners[cell] ?? -1) >= 0),
+		);
+		const added = generatedStairs.filter(({ top }) => member.has(top));
+		const owners = new Set(cells.map((cell) => walkableBridges[deck.owners[cell] ?? -1]?.id.slice(-8)).filter(Boolean));
+		console.log(
+			`Deck ${index + 1} [${[...owners].join(", ")}]: ${cells.length} cells, ${Math.min(...heights).toFixed(2)}–${Math.max(...heights).toFixed(2)} m, entrances ${original.length} data / ${added.length} added`,
+		);
+		for (const group of original) {
+			const connections = group.filter((cell) => (deck.owners[cell] ?? -1) >= 0);
+			const entry = connections.find((cell) => approach(cell) !== undefined) ?? connections[0];
+			if (entry === undefined) continue;
+			const from = approach(entry);
+			const suffix = walkableBridges[deck.owners[entry] ?? -1]?.id.slice(-8) ?? "";
+			console.log(`  data [${suffix}] ${coordinate(entry)}${from === undefined ? "" : ` from ${coordinate(from)}`}`);
+		}
+		for (const [i, stair] of added.entries()) {
+			const { top, dx, dz, length } = stair;
+			const direction = dx > 0 ? "west" : dx < 0 ? "east" : dz > 0 ? "north" : "south";
+			const offset = dx + dz * GRID.width;
+			console.log(`  stair ${coordinate(top + offset * length)} up ${direction}, ${length} m long`);
+			splitBridge(bridgeChunks, `stair-${index + 1}-${i + 1}`, "試作用の階段", stairTriangles(GRID, stair), true);
+		}
+		if (original.length + added.length < 2) {
+			console.log(`  no remaining straight 3 m wide stair to reachable clear ground`);
+		}
+	}
+	const reachableLandings = deck.flags.reduce(
+		(count, flag, cell) =>
+			count + (flag !== 0 && (deck.owners[cell] ?? -1) >= 0 && approach(cell) !== undefined ? 1 : 0),
+		0,
+	);
+	console.log(
+		`Bridges: ${bridges.length} drawn / ${walkableBridges.length} walkable; ${deck.heights.filter(Number.isFinite).length} deck cells in ${kept.length} components. Removed ${removed} unreachable components.`,
+	);
+	console.log(
+		`Layered reach from origin: ${reachable(visited.subarray(0, deck.heights.length))} ground cells, ${reachable(visited.subarray(deck.heights.length))} deck cells; ${reachableLandings} data landing cells with a direct approach`,
+	);
 	const out = publicBuild ? PUBLIC_OUT : OUT;
 	const chunks = await Promise.all(
 		CHUNKS.map((location) => {
@@ -270,16 +375,26 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 							: Infinity;
 					return { tags, planes, groundMinMeters, generic: publicBuild && status === "unreviewed" };
 				});
-			return buildChunk(location, grouped, ground, new URL(location.dir + "/", out), density, roofDensity, publicBuild);
+			return buildChunk(
+				location,
+				grouped,
+				bridgeChunks.get(location.id) ?? [],
+				ground,
+				new URL(location.dir + "/", out),
+				density,
+				roofDensity,
+				publicBuild,
+			);
 		}),
 	);
 	const lowered = chunks.flat();
 	const world: World = {
-		version: 3,
+		version: 4,
 		center: origin,
 		metersPerUnit: METERS_PER_UNIT,
 		grid: { ...GRID, cellMeters: 1, pixelsPerMeter: GROUND_PIXELS_PER_METER },
 		ground: "ground.bin",
+		deck: "deck.bin",
 		terrain,
 		chunks: CHUNKS,
 		attribution: `国土交通省 Project PLATEAU「3D 都市モデル（東京都渋谷区）2025 年度」を加工して作成。
@@ -297,6 +412,7 @@ ${ELEVATION_CREDIT}`,
 	await Promise.all([
 		writeFile(new URL("world.json", out), JSON.stringify(world, null, "\t") + "\n"),
 		writeFile(new URL(world.ground, out), writeGround(ground)),
+		writeFile(new URL(world.deck, out), writeDeck(deck)),
 		writeFile(new URL("ATTRIBUTION.md", out), attribution()),
 		...["chunk.json", "buildings.bin", "atlas.png", "ground.png"].map(async (name) => {
 			try {
@@ -308,23 +424,54 @@ ${ELEVATION_CREDIT}`,
 	]);
 }
 
+type BridgePart = { tags: BuildingTags; triangles: DecodedTriangle[]; stairs: boolean };
+
+function splitBridge(
+	chunks: Map<string, BridgePart[]>,
+	id: string,
+	name: string,
+	triangles: readonly DecodedTriangle[],
+	stairs = false,
+) {
+	const parts = new Map<string, BridgePart>();
+	for (const triangle of triangles) {
+		const [a, b, c] = triangle.positions;
+		const chunk = chunkAt((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3);
+		if (chunk === undefined) continue;
+		const existing = parts.get(chunk);
+		if (existing) existing.triangles.push(triangle);
+		else
+			parts.set(chunk, {
+				tags: { id, name, kind: "bridge", usage: null, height: null, storeys: null },
+				triangles: [triangle],
+				stairs,
+			});
+	}
+	for (const [chunk, part] of parts) {
+		const group = chunks.get(chunk);
+		if (group) group.push(part);
+		else chunks.set(chunk, [part]);
+	}
+}
+
 async function buildChunk(
 	location: ChunkLocation,
 	grouped: readonly Model[],
+	bridges: readonly BridgePart[],
 	ground: Ground,
 	out: URL,
 	density: number,
 	roofDensity: number,
 	publicBuild: boolean,
 ): Promise<number[]> {
-	if (grouped.length > 65535) throw new Error(`Too many models in ${location.id}`);
+	if (grouped.length + bridges.length > 65535) throw new Error(`Too many models in ${location.id}`);
 	const {
 		sourceLayouts,
 		layouts,
 		placements,
 		width: atlasWidth,
 		height: atlasHeight,
-	} = atlasLayout(grouped, density, roofDensity);
+	} = atlasLayout(grouped, density, roofDensity, bridges.length > 0);
 	const atlasSize = { width: atlasWidth, height: atlasHeight };
 	const sheets = grouped.map(({ tags, planes, generic, groundMinMeters }, index) => {
 		const layout = layouts[index];
@@ -338,7 +485,7 @@ async function buildChunk(
 	const lowered: number[] = [];
 	const errors = [];
 	const extentErrors = [];
-	const triangleCounts = { building: 0, furniture: 0 };
+	const triangleCounts = { building: 0, furniture: 0, bridge: 0 };
 	for (const { tags, planes: buildingPlanes, layout, rect, groundMinMeters } of sheets) {
 		if (buildingPlanes.length === 0) throw new Error(`Building has no faces: ${tags.id}`);
 		const firstVertex = vertices.length;
@@ -397,6 +544,35 @@ async function buildChunk(
 		);
 		if (error > 2) throw new Error(`Shibuya geometry failed acceptance limits in ${location.id}`);
 	}
+	const bridgeSheet = placements[grouped.length];
+	if (bridgeSheet) {
+		for (const { tags, triangles, stairs } of bridges) {
+			const firstVertex = vertices.length;
+			for (const { positions, normals } of triangles) {
+				triangleCounts.bridge++;
+				const up = surfaceUp(positions);
+				const rise = Math.max(...positions.map((p) => p[2])) - Math.min(...positions.map((p) => p[2]));
+				const tile = up < 0.5 ? 1 : stairs || (up < 0.95 && rise > 0.2) ? 2 : 0;
+				const minY = Math.min(...positions.map((p) => p[2]));
+				for (const [i, point] of positions.entries()) {
+					const u = i === 1 ? 7 : 1;
+					const v = tile === 2 && rise > 0 ? 1 + (6 * (point[2] - minY)) / rise : i === 2 ? 7 : 1;
+					vertices.push({
+						position: enuToGame(point),
+						normal: enuToGame(normalize(normals[i] ?? normals[0]), 1),
+						uv: [(bridgeSheet.x + tile * 8 + u) / atlasWidth, (bridgeSheet.y + v) / atlasHeight],
+						building: infos.length,
+					});
+				}
+			}
+			infos.push({
+				...tags,
+				firstVertex,
+				vertexCount: vertices.length - firstVertex,
+				bounds: vertexBounds(vertices, firstVertex),
+			});
+		}
+	}
 	const quantization = vertexBounds(vertices);
 	const chunk: Chunk = {
 		quantization,
@@ -405,9 +581,9 @@ async function buildChunk(
 		binaries: { buildings: BUILDINGS_LAYOUT },
 	};
 	console.log(
-		`${location.id}: ${vertices.length / 3} triangles (${triangleCounts.building} building, ${triangleCounts.furniture} furniture), atlas ${atlasWidth} × ${atlasHeight}`,
+		`${location.id}: ${vertices.length / 3} triangles (${triangleCounts.building} building, ${triangleCounts.furniture} furniture, ${triangleCounts.bridge} bridge), atlas ${atlasWidth} × ${atlasHeight}`,
 	);
-	const { atlas } = await writeBuildingAtlas(atlasSize, publicBuild, sheets);
+	const { atlas } = await writeBuildingAtlas(atlasSize, publicBuild, sheets, bridgeSheet);
 	const files = {
 		"chunk.json": chunkJson(chunk),
 		"buildings.bin": writeBuildings(vertices, quantization),

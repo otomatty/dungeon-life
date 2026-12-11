@@ -20,6 +20,7 @@ export function shouldCutBuilding(
 	chestHeight: number,
 	{ min, max }: BuildingInfo["bounds"],
 ): boolean {
+	if (max[1] <= feet.y) return false;
 	const dx = camera.x - feet.x;
 	const dz = camera.z - feet.z;
 	const frontX = dx >= 0 ? max[0] : min[0];

@@ -1,6 +1,6 @@
 import type { WebGLRenderer } from "three";
 import { benchStats } from "./shared/bench.ts";
-import type { Point } from "./shared/orbit.ts";
+import type { LayerPoint } from "./shared/deck.ts";
 
 export function createHud(element: HTMLElement, dataLabel: string) {
 	const frames: { at: number; ms: number }[] = [];
@@ -10,7 +10,7 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 		at: number,
 		renderer: WebGLRenderer,
 		quality: string,
-		{ x, z }: Point,
+		{ x, z, level }: LayerPoint,
 		heightMeters: number,
 		chunkCount: number,
 		totalChunks: number,
@@ -36,6 +36,8 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 		dataset["chunks"] = String(chunkCount);
 		dataset["playerX"] = x.toFixed(4);
 		dataset["playerZ"] = z.toFixed(4);
+		dataset["playerY"] = heightMeters.toFixed(4);
+		dataset["level"] = String(level);
 
 		element.textContent = [
 			`${fps.toFixed(1)} FPS · ${average.toFixed(1)} ms 平均 / ${worst.toFixed(1)} ms 最悪`,
@@ -43,6 +45,7 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 			`画質 ${quality} · ${width} × ${height}`,
 			`データ: ${dataLabel}`,
 			`区画 読み込み済み ${chunkCount} / ${totalChunks}`,
+			`層 ${level === 0 ? "地上" : "橋の上"}`,
 			`位置 x ${x.toFixed(2)} / z ${z.toFixed(2)} / 高さ ${heightMeters.toFixed(2)} m`,
 		].join("\n");
 	};

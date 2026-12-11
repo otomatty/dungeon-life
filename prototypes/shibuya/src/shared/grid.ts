@@ -44,7 +44,11 @@ export function sampleTriangle([a, b, c]: Triangle, east: number, north: number)
 	return a[2] + u * (b[2] - a[2]) + v * (c[2] - a[2]);
 }
 
-function rasterize(grid: GridSpec, triangle: Triangle, visit: (index: number, east: number, north: number) => void) {
+export function rasterize(
+	grid: GridSpec,
+	triangle: Triangle,
+	visit: (index: number, east: number, north: number) => void,
+) {
 	const [a, b, c] = triangle;
 	const minCol = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0]) - grid.minEast));
 	const maxCol = Math.min(grid.width - 1, Math.floor(Math.max(a[0], b[0], c[0]) - grid.minEast));
@@ -207,6 +211,26 @@ function smoothResiduals(
 	return current;
 }
 
+function openUnderpasses({ width, height }: GridSpec, kinds: Uint8Array, blocked: Uint8Array): number {
+	const overlap = blocked.map((value, cell) => (value === 1 && (kinds[cell] ?? 0) > 0 ? 1 : 0));
+	const offsets = [-width - 1, -width, -width + 1, -1, 0, 1, width - 1, width, width + 1];
+	let opened = 0;
+	// Dilate only the centers that survived the full 3 × 3 erosion.
+	for (let row = 1; row < height - 1; row++) {
+		for (let col = 1; col < width - 1; col++) {
+			const center = row * width + col;
+			if (!offsets.every((offset) => overlap[center + offset] === 1)) continue;
+			for (const offset of offsets) {
+				const cell = center + offset;
+				if (blocked[cell] !== 1) continue;
+				blocked[cell] = 0;
+				opened++;
+			}
+		}
+	}
+	return opened;
+}
+
 export function buildGround(
 	grid: GridSpec,
 	roads: readonly RoadTriangle[],
@@ -270,5 +294,11 @@ export function buildGround(
 			if (overlapsCell(triangle, east, north)) blocked[index] = 1;
 		});
 	}
-	return { ground: { heights, kinds, blocked }, roadHeights, terrain: { offset, minHeight, maxHeight, elevatedCells } };
+	const underpassCells = openUnderpasses(grid, kinds, blocked);
+	return {
+		ground: { heights, kinds, blocked },
+		roadHeights,
+		underpassCells,
+		terrain: { offset, minHeight, maxHeight, elevatedCells },
+	};
 }

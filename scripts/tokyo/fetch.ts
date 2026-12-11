@@ -15,6 +15,8 @@ export const CENTER = { latitude: 35.6595, longitude: 139.7005, height: 0 };
 export const RADIUS = 300;
 export const TOKYO_CACHE_DIR = process.env["TOKYO_CACHE_DIR"] ?? ".cache/tokyo";
 export const DATASETS = {
+	brid_lod2:
+		"https://assets.cms.plateau.reearth.io/assets/37/acee1e-84d2-457d-a6a6-486d52cdb1a1/13113_shibuya-ku_pref_2025_citygml_1_op_brid_3dtiles_lod2/",
 	bldg_lod2:
 		"https://assets.cms.plateau.reearth.io/assets/16/b016d3-42ef-4428-ad99-d229310b39fd/13113_shibuya-ku_pref_2025_citygml_1_op_bldg_3dtiles_13113_shibuya-ku_lod2/",
 	tran_lod3:
@@ -45,7 +47,8 @@ export function index(value: unknown): number {
 }
 
 function cached(dataset: keyof typeof DATASETS, path: string): Promise<Uint8Array> {
-	if (path !== "tileset.json" && !/^data\/data\d+\.b3dm$/u.test(path)) throw new Error(`Invalid tile URI: ${path}`);
+	const pattern = dataset === "brid_lod2" ? /^\d+\/\d+\/\d+_brid_Bridge\.glb$/u : /^data\/data\d+\.b3dm$/u;
+	if (path !== "tileset.json" && !pattern.test(path)) throw new Error(`Invalid tile URI: ${path}`);
 	return cachedFile(join(dataset, path), new URL(path, DATASETS[dataset]));
 }
 
@@ -77,7 +80,7 @@ function chunkRegion() {
 	};
 }
 
-export async function* tiles(dataset: keyof typeof DATASETS): AsyncGenerator<Uint8Array> {
+async function* tileUris(dataset: keyof typeof DATASETS): AsyncGenerator<string> {
 	const json: unknown = JSON.parse(new TextDecoder().decode(await cached(dataset, "tileset.json")));
 	const { west, south, east, north } = chunkRegion();
 	function overlaps(volume: unknown): boolean {
@@ -90,9 +93,8 @@ export async function* tiles(dataset: keyof typeof DATASETS): AsyncGenerator<Uin
 		const node = object(value);
 		if (!overlaps(node["boundingVolume"])) return;
 		const children = array(node["children"] ?? []);
-		if (children.length > 0) {
-			for (const child of children) yield* walk(child);
-		} else if (node["content"] !== undefined) {
+		for (const child of children) yield* walk(child);
+		if ((children.length === 0 || dataset === "brid_lod2") && node["content"] !== undefined) {
 			const content = object(node["content"]);
 			if (content["boundingVolume"] !== undefined && !overlaps(content["boundingVolume"])) return;
 			const uri = content["uri"];
@@ -100,7 +102,17 @@ export async function* tiles(dataset: keyof typeof DATASETS): AsyncGenerator<Uin
 			yield uri;
 		}
 	}
-	for (const uri of walk(object(json)["root"])) yield cached(dataset, uri);
+	yield* walk(object(json)["root"]);
+}
+
+export async function* tiles(dataset: Exclude<keyof typeof DATASETS, "brid_lod2">): AsyncGenerator<Uint8Array> {
+	for await (const uri of tileUris(dataset)) yield cached(dataset, uri);
+}
+
+export async function* bridgeTiles() {
+	for await (const uri of tileUris("brid_lod2")) {
+		yield { depth: index(Number(uri.split("/")[0])), bytes: await cached("brid_lod2", uri) };
+	}
 }
 
 export async function loadDem(grid: GridSpec): Promise<Float32Array> {

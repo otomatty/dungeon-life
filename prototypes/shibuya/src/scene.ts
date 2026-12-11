@@ -26,7 +26,14 @@ import knightUrl from "../../../src/client/assets/kit/knight.png";
 import { buildingOcclusion } from "./occlusion.ts";
 import { readBuildings, readGround, readWorld } from "./shared/chunkFormat.ts";
 import type { BuildingInfo, ChunkLocation } from "./shared/chunkFormat.ts";
-import { chunkSelection, FOG_FAR_FACTOR, FOG_NEAR_FACTOR, MAX_CHUNK_LOADS } from "./shared/chunkStreaming.ts";
+import {
+	chunkSelection,
+	FOG_FAR_FACTOR,
+	FOG_NEAR_FACTOR,
+	MAX_CHUNK_LOADS,
+	type StreamingView,
+} from "./shared/chunkStreaming.ts";
+import { readDeck } from "./shared/deck.ts";
 import type { Point } from "./shared/orbit.ts";
 import type { Quality } from "./shared/quality.ts";
 import { isMissingWorld, WORLD_FILE, type ChunkDirectory } from "./shared/dataSource.ts";
@@ -131,7 +138,7 @@ async function loadWorld(directory: ChunkDirectory) {
 	return readWorld(data);
 }
 
-async function loadChunkBounds(directory: string) {
+async function loadChunkMetadata(directory: string) {
 	const response = await fetchAsset(directory + "chunk.json");
 	const data: unknown = await response.json();
 	if (
@@ -145,9 +152,12 @@ async function loadChunkBounds(directory: string) {
 	}
 	return {
 		quantization: readBounds(data.quantization),
-		bounds: data.buildings.map((entry: unknown) =>
-			readBounds(typeof entry === "object" && entry !== null && "bounds" in entry ? entry.bounds : undefined),
-		),
+		models: data.buildings.map((entry: unknown) => {
+			if (typeof entry !== "object" || entry === null || !("bounds" in entry)) {
+				throw new Error("chunk.json の外接箱が不正です");
+			}
+			return { bounds: readBounds(entry.bounds), bridge: "kind" in entry && entry.kind === "bridge" };
+		}),
 	};
 }
 
@@ -231,7 +241,7 @@ async function loadChunk(
 	isLow: () => boolean,
 ) {
 	const assets = [
-		loadChunkBounds(directory),
+		loadChunkMetadata(directory),
 		fetchAsset(directory + "buildings.bin").then((response) => response.arrayBuffer()),
 		loadImage(directory + "atlas.png"),
 		loadImage(directory + "ground.png"),
@@ -242,10 +252,10 @@ async function loadChunk(
 	});
 	let low = isLow();
 	const atlasMap = low ? texture(halfAtlas(atlas), true) : texture(atlas, true);
-	const { bounds, quantization } = metadata;
-	const geometry = buildingGeometry(bytes, quantization, bounds.length);
+	const { models, quantization } = metadata;
+	const geometry = buildingGeometry(bytes, quantization, models.length);
 	const walls = new MeshLambertMaterial({ map: atlasMap, side: DoubleSide });
-	const occlusion = buildingOcclusion(walls, bounds, body, quantization.max[1]);
+	const occlusion = buildingOcclusion(walls, models, body, quantization.max[1]);
 	const buildings = new Mesh(geometry, walls);
 	buildings.castShadow = true;
 	buildings.receiveShadow = true;
@@ -258,6 +268,7 @@ async function loadChunk(
 		buildings,
 		ground,
 		updateOcclusion: occlusion.update,
+		updateDeckShadow: occlusion.setContactShadow,
 		updateContactShadow,
 		setLow(next: boolean) {
 			if (low === next) return;
@@ -282,12 +293,18 @@ async function loadChunk(
 export async function loadScene(directory: ChunkDirectory) {
 	const world = await loadWorld(directory);
 	if (!world) return null;
-	const [groundBytes, knight] = await Promise.all([
+	const [groundBytes, deckBytes, knight] = await Promise.all([
 		fetchAsset(directory + world.ground).then((response) => response.arrayBuffer()),
+		fetchAsset(directory + world.deck).then((response) => response.arrayBuffer()),
 		loadImage(knightUrl),
 	]);
 	const { grid, metersPerUnit } = world;
-	const walkMap = { grid, metersPerUnit, ground: readGround(new Uint8Array(groundBytes), grid) };
+	const walkMap = {
+		grid,
+		metersPerUnit,
+		ground: readGround(new Uint8Array(groundBytes), grid),
+		deck: readDeck(new Uint8Array(deckBytes), grid),
+	};
 	const body = { width: knight.width / (4 * KIT_PIXELS_PER_UNIT), height: knight.height / (4 * KIT_PIXELS_PER_UNIT) };
 	const scene = new Scene();
 	// The background and fog share an sRGB horizon. Three converts both to linear for the post buffer.
@@ -349,13 +366,14 @@ export async function loadScene(directory: ChunkDirectory) {
 		quality: Quality,
 		distance: number,
 		fogEnd?: number,
+		view?: StreamingView,
 		benchRoute?: readonly Point[],
 	): void {
-		desired = chunkSelection(worldChunks, metersPerUnit, player, quality, distance, fogEnd);
+		desired = chunkSelection(worldChunks, metersPerUnit, player, quality, distance, fogEnd, view);
 		// Preload the benchmark route before timing its first frame.
 		if (benchRoute) {
 			const route = benchRoute.flatMap(
-				(position) => chunkSelection(worldChunks, metersPerUnit, position, quality, distance, fogEnd).load,
+				(position) => chunkSelection(worldChunks, metersPerUnit, position, quality, distance, fogEnd, view).load,
 			);
 			desired = { load: [...new Set([...desired.load, ...route])], unload: new Set() };
 		}
@@ -382,10 +400,21 @@ export async function loadScene(directory: ChunkDirectory) {
 	sun.shadow.normalBias = 0.05;
 	scene.add(hero.object, sky, sun, sun.target);
 
-	const updateAtmosphere = (distance: number, x: number, y: number, z: number, shadows: boolean) => {
-		fog.near = distance * FOG_NEAR_FACTOR;
-		fog.far = distance * FOG_FAR_FACTOR;
-		for (const chunk of chunks.values()) chunk.updateContactShadow(x, z, !shadows);
+	const updateAtmosphere = (
+		distance: number,
+		x: number,
+		y: number,
+		z: number,
+		shadows: boolean,
+		fogEnd = distance * FOG_FAR_FACTOR,
+		onDeck = false,
+	) => {
+		fog.near = Math.min(distance * FOG_NEAR_FACTOR, fogEnd * 0.75);
+		fog.far = fogEnd;
+		for (const chunk of chunks.values()) {
+			chunk.updateContactShadow(x, z, !shadows && !onDeck);
+			chunk.updateDeckShadow(!shadows && onDeck ? CONTACT_SHADOW.opacity : 0);
+		}
 		if (shadows) {
 			sun.target.position.set(x, y, z);
 			sun.position.copy(sun.target.position).add(SUN.offset);

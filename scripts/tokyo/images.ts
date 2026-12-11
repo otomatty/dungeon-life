@@ -1,3 +1,4 @@
+import { bridgePixels } from "./bridges.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -185,6 +186,7 @@ export async function writeBuildingAtlas(
 		rect: Placement;
 		generic: boolean;
 	}[],
+	bridgeSheet?: Placement,
 ) {
 	const dir = join(TOKYO_CACHE_DIR, "out", "buildings");
 	if (!publicBuild) await mkdir(dir, { recursive: true });
@@ -259,6 +261,7 @@ export async function writeBuildingAtlas(
 		copyRect(atlas, atlasSize.width, rect, override ?? sheet);
 		return generatedBytes;
 	};
+	if (bridgeSheet) copyRect(atlas, atlasSize.width, bridgeSheet, bridgePixels());
 	const buildingBytes = await Promise.all(buildings.map((building) => render(building)));
 	return { atlas: await png(atlas, atlasSize.width, atlasSize.height), buildingBytes };
 }

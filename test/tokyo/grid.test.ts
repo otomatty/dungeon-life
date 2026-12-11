@@ -59,3 +59,44 @@ it("samples the building footprint and its one-cell border", () => {
 		]),
 	).toBe(-2);
 });
+
+it("opens a three-cell road beneath a building while leaving a one-cell overlap and unclassified road blocked", () => {
+	const grid = { minEast: 0, maxNorth: 6, width: 6, height: 6 };
+	const broad = [
+		[
+			[0.1, 3.1, 0],
+			[2.9, 3.1, 0],
+			[0.1, 5.9, 0],
+		],
+		[
+			[2.9, 5.9, 0],
+			[0.1, 5.9, 0],
+			[2.9, 3.1, 0],
+		],
+	] as const;
+	const narrow = [
+		[3.1, 4.1, 0],
+		[5.9, 4.1, 0],
+		[5.9, 4.9, 0],
+	] as const;
+	const unknown = [
+		[3.1, 0.1, 0],
+		[5.9, 0.1, 0],
+		[5.9, 2.9, 0],
+	] as const;
+	const { ground, underpassCells } = buildGround(
+		grid,
+		[
+			...broad.map((positions) => ({ positions, kind: 1 })),
+			{ positions: narrow, kind: 3 },
+			{ positions: unknown, kind: 0 },
+		],
+		[...broad, narrow, unknown],
+		new Float32Array(36),
+	);
+	expect(underpassCells).toBe(9);
+	expect(ground.blocked[0]).toBe(0);
+	expect(ground.blocked[14]).toBe(0);
+	expect(ground.blocked[11]).toBe(1);
+	expect(ground.blocked[35]).toBe(1);
+});

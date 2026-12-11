@@ -6,11 +6,12 @@ import { createHud, showBenchResult } from "./hud.ts";
 import { createInput } from "./input.ts";
 import { loadScene } from "./scene.ts";
 import { BENCH_ROUTE, BENCH_SECONDS, benchPose } from "./shared/bench.ts";
-import { DEFAULT_DISTANCE } from "./shared/chunkStreaming.ts";
+import { CAMERA_FOV, DEFAULT_DISTANCE, FOG_FAR_FACTOR, streamingRange } from "./shared/chunkStreaming.ts";
 import { readDataSource } from "./shared/dataSource.ts";
 import { approachYaw, facingColumn, movement } from "./shared/orbit.ts";
 import { adjustQuality, QUALITY, QUALITY_WINDOW_MS, readQuality, type Quality } from "./shared/quality.ts";
-import { groundHeight, nearestWalkable, PLAYER_RADIUS, walk } from "./shared/walk.ts";
+import { layerHeight, nearestDeck, walkLayers, type LayerPoint } from "./shared/deck.ts";
+import { groundHeight, nearestWalkable, PLAYER_RADIUS } from "./shared/walk.ts";
 
 const PLAYER_SPEED = 3.4;
 const DEFAULT_PITCH = 30;
@@ -56,29 +57,33 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		!bench,
 	);
 	const { state } = input;
+	const requested = { x: readNumber(query, "x"), z: readNumber(query, "z") };
+	const deckSpawn = !bench && query.get("level") === "1" ? nearestDeck(walkMap, requested) : undefined;
 	const spawn = bench
 		? benchPose(0).position
-		: (escape?.spawn ??
-			nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS));
+		: (deckSpawn ?? escape?.spawn ?? nearestWalkable(walkMap, requested, PLAYER_RADIUS));
 	if (!spawn) throw new Error("地図に歩ける場所がありません");
-	let player = spawn;
+	let player: LayerPoint = deckSpawn ?? { ...spawn, level: 0 };
 	let heading = yaw;
 	const renderer = new WebGLRenderer({ canvas, antialias: false });
 	renderer.info.autoReset = false;
-	const camera = new PerspectiveCamera(22, 1, 0.1, 350);
+	const camera = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 350);
 	const focus = new Vector3();
 	const updateHud = createHud(hud, dataLabel);
 	let post: PostProcessing | undefined;
 	let appliedQuality: Quality | undefined;
 	let qualityMode = state.qualityMode;
 	let activeQuality: Quality = qualityMode === "auto" ? "mid" : qualityMode;
-	loaded.updateChunks(
-		player,
-		activeQuality,
-		state.distance,
-		escape ? state.distance + escape.sight : undefined,
-		bench ? BENCH_ROUTE : undefined,
-	);
+	const view = () => ({
+		pitch: state.pitch,
+		height:
+			state.distance * Math.sin(state.pitch) +
+			bodyHeight / 2 +
+			(player.level === 1 ? layerHeight(walkMap, player) - groundHeight(walkMap, player) : 0),
+		aspect: Math.max(1, canvas.clientWidth) / Math.max(1, canvas.clientHeight),
+	});
+	const fogDistance = () => (escape ? state.distance + escape.sight : state.distance * FOG_FAR_FACTOR);
+	loaded.updateChunks(player, activeQuality, state.distance, fogDistance(), view(), bench ? BENCH_ROUTE : undefined);
 	await loaded.waitForChunks();
 	let fastMs = 0;
 	const recentFrames: number[] = [];
@@ -151,26 +156,30 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 			camera.updateProjectionMatrix();
 		}
 
-		player = escape?.advanceClock(now) ?? player;
+		const reset = escape?.advanceClock(now);
+		if (reset) player = { ...reset, level: 0 };
 		let moving: boolean;
 		if (bench) {
 			const pose = benchPose(benchTime);
 			({ heading, yaw, moving } = pose);
-			player = pose.position;
+			player = { ...pose.position, level: 0 };
 		} else {
 			yaw = approachYaw(yaw, state.targetYaw, seconds);
 			const { right, down } = escape && !escape.canMove ? { right: 0, down: 0 } : input.directions();
 			const direction = movement(right, down, yaw);
 			if (right !== 0 || down !== 0) heading = Math.atan2(direction.x, direction.z);
 			const distance = seconds * PLAYER_SPEED;
-			const next = walk(walkMap, player, { x: direction.x * distance, z: direction.z * distance }, PLAYER_RADIUS);
+			const next = walkLayers(walkMap, player, { x: direction.x * distance, z: direction.z * distance });
 			moving = next.x !== player.x || next.z !== player.z;
 			player = next;
 		}
 
+		const frameView = view();
+		const fogLimit = fogDistance();
 		if (bench) loaded.setChunkQuality(activeQuality);
-		else loaded.updateChunks(player, activeQuality, state.distance, escape ? state.distance + escape.sight : undefined);
-		const groundY = groundHeight(walkMap, player);
+		else loaded.updateChunks(player, activeQuality, state.distance, fogLimit, frameView);
+		const fogEnd = streamingRange(activeQuality, state.distance, fogLimit, frameView).fogEnd;
+		const groundY = layerHeight(walkMap, player);
 		hero.setPosition(player.x, player.z, groundY);
 		hero.object.rotation.y = yaw;
 		hero.facing = facingColumn(heading, yaw);
@@ -186,8 +195,8 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		camera.lookAt(focus);
 		camera.updateMatrixWorld();
 		updateOcclusion(camera, focus, groundY, width, height, elapsed);
-		updateAtmosphere(state.distance, player.x, groundY, player.z, quality.shadows);
-		escape?.update({ seconds, player, groundY, yaw, pitch: state.pitch, distance: state.distance, camera });
+		updateAtmosphere(state.distance, player.x, groundY, player.z, quality.shadows, fogEnd, player.level === 1);
+		escape?.update({ seconds, player, groundY, yaw, pitch: state.pitch, distance: state.distance, camera, fogEnd });
 
 		renderer.info.reset();
 		if (post) {

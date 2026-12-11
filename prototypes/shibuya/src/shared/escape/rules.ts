@@ -1,3 +1,4 @@
+import type { Level } from "../deck.ts";
 import type { Point } from "../orbit.ts";
 
 export const DAWN = 300;
@@ -34,8 +35,8 @@ export function canTakeShadowKey(minutes: number, player: Point, tip: Point): bo
 	return minutes >= 150 && minutes <= 170 && distanceBetween(player, tip) <= REACH;
 }
 
-export function inSafety(player: Point, lamps: readonly Point[]): boolean {
-	return lamps.some((lamp) => distanceBetween(lamp, player) <= SAFETY_RADIUS);
+export function inSafety(player: Point & { level?: Level }, lamps: readonly Point[]): boolean {
+	return player.level !== 1 && lamps.some((lamp) => distanceBetween(lamp, player) <= SAFETY_RADIUS);
 }
 
 export class EscapeRun {
@@ -95,9 +96,9 @@ export class EscapeRun {
 		this.fadeSeconds = 0;
 	}
 
-	tryAlignment(seconds: number, player: Point, place: Point, yaw: number, pitch: number): boolean {
+	tryAlignment(seconds: number, player: Point & { level?: Level }, place: Point, yaw: number, pitch: number): boolean {
 		if (this.keys.has(1)) return false;
-		if (distanceBetween(player, place) > 4 || !keyAngle(yaw, pitch)) {
+		if (player.level === 1 || distanceBetween(player, place) > 4 || !keyAngle(yaw, pitch)) {
 			this.alignedSeconds = 0;
 			return false;
 		}

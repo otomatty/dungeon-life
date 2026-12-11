@@ -16,6 +16,7 @@ import {
 	type Key,
 	type LoopReason,
 } from "../shared/escape/rules.ts";
+import type { LayerPoint, Level } from "../shared/deck.ts";
 import type { Point } from "../shared/orbit.ts";
 import { EscapeAudio } from "./audio.ts";
 import { CONTENT } from "./content.ts";
@@ -27,7 +28,8 @@ const TARGETS = ["board", "clock", "pillar", "shadowTip", "note", "gate"] as con
 
 type Frame = {
 	seconds: number;
-	player: Point;
+	player: LayerPoint;
+	fogEnd: number;
 	groundY: number;
 	yaw: number;
 	pitch: number;
@@ -124,12 +126,14 @@ export function createEscapeGame(city: NonNullable<Awaited<ReturnType<typeof loa
 			wasAligned = false;
 			return places.start;
 		},
-		update({ seconds, player, groundY, yaw, pitch, distance, camera }: Frame): void {
+		update({ seconds, player, groundY, yaw, pitch, distance, camera, fogEnd }: Frame): void {
 			const sight = visibleDistance(run.minutes);
 			const yawDegrees = yaw * DEGREES;
 			const pitchDegrees = pitch * DEGREES;
-			const aligned = distanceBetween(player, places.alignment) <= 4 && keyAngle(yawDegrees, pitchDegrees);
-			const watched = (point: Point) => isPursuerWatched(view.watched(point, player, sight, camera), ui.reading);
+			const aligned =
+				player.level === 0 && distanceBetween(player, places.alignment) <= 4 && keyAngle(yawDegrees, pitchDegrees);
+			const watched = (point: Point & { level?: Level }) =>
+				isPursuerWatched(view.watched(point, player, sight, camera), ui.reading);
 			let target: (typeof TARGETS)[number] | undefined;
 			let hunterDistance = Infinity;
 			let isWatched = false;
@@ -168,10 +172,10 @@ export function createEscapeGame(city: NonNullable<Awaited<ReturnType<typeof loa
 							startled = true;
 						}
 						unseenClose = hunterDistance <= 6 && !isWatched;
-						if (!safe && hunterDistance <= CATCH_RADIUS) loop("caught");
+						if (!safe && (after.level ?? 0) === player.level && hunterDistance <= CATCH_RADIUS) loop("caught");
 					}
 				}
-				if (run.phase === "play") {
+				if (run.phase === "play" && player.level === 0) {
 					if (run.tryAlignment(wasAligned ? elapsed : 0, player, places.alignment, yawDegrees, pitchDegrees))
 						keyFound();
 					if (run.stepMark(places.marks.findIndex((point) => distanceBetween(player, point) <= MARK_RADIUS)))
@@ -198,8 +202,23 @@ export function createEscapeGame(city: NonNullable<Awaited<ReturnType<typeof loa
 			previousYaw = yaw;
 			previousPitch = pitch;
 			audio.update(run.minutes, run.phase === "play", hunterDistance, hunterMoving);
+			if (player.level === 1) {
+				run.tryAlignment(0, player, places.alignment, yawDegrees, pitchDegrees);
+				run.stepMark(-1);
+			}
 			wasAligned = run.phase === "play" && aligned;
-			view.update(player, groundY, run.minutes, distance, yaw, pursuer?.position, aligned, run.marks, run.gateOpen);
+			view.update(
+				player,
+				groundY,
+				run.minutes,
+				distance,
+				yaw,
+				pursuer?.position,
+				aligned,
+				run.marks,
+				run.gateOpen,
+				fogEnd,
+			);
 			ui.update(run, target ? CONTENT.targets[target] : "", hunterDistance, isPursuerWatched(isWatched, ui.reading));
 		},
 	};

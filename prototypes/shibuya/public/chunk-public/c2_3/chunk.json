@@ -1,7 +1,7 @@
 {
 	"quantization": {
-		"min": [-2.6149401664733887, -0.9203643202781677, 32.05592727661133],
-		"max": [36.633419036865234, 11.891148567199707, 76.93938446044922]
+		"min": [-13.517285973417144, -1.388708637178997, 32.05592727661133],
+		"max": [39.08024152588684, 11.891148567199707, 76.93938446044922]
 	},
 	"atlas": {
 		"file": "atlas.png",
@@ -147,6 +147,160 @@
 			"bounds": {
 				"min": [5.380216598510742, 0.4988294839859009, 69.18952178955078],
 				"max": [9.85468864440918, 11.891148567199707, 73.94144439697266]
+			}
+		},
+		{
+			"id": "brid_3ecb17d8-f306-4dff-9a0a-5187e9ffb82c",
+			"name": "不明",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 3984,
+			"vertexCount": 297,
+			"bounds": {
+				"min": [-2.492929371939745, 0.19479177133899483, 32.286785186295305],
+				"max": [7.435914714758768, 2.978995894462628, 45.35099731629111]
+			}
+		},
+		{
+			"id": "brid_3d90539c-7fa2-482a-a7f9-3ba7ed853d6a",
+			"name": "不明",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 4281,
+			"vertexCount": 3759,
+			"bounds": {
+				"min": [-0.8523770682560183, -1.388708637178997, 47.96496768048111],
+				"max": [30.39056248873155, 3.0455994237743518, 63.58460855746693]
+			}
+		},
+		{
+			"id": "brid_3c0cc5dc-3d27-4fa2-b527-2c4b4da79fac",
+			"name": "不明",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 8040,
+			"vertexCount": 1491,
+			"bounds": {
+				"min": [-13.517285973417144, -0.7103884447744342, 49.37415197464709],
+				"max": [30.27386835963355, 3.7510491233160224, 70.59659895592011]
+			}
+		},
+		{
+			"id": "brid_cf3122ad-2e2b-437e-a15f-bbc26491765f",
+			"name": "横断歩道橋",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 9531,
+			"vertexCount": 720,
+			"bounds": {
+				"min": [28.7115823503166, -0.7816015142146959, 45.612346337693126],
+				"max": [38.93438064779418, 3.638841799435397, 53.42036996054141]
+			}
+		},
+		{
+			"id": "brid_a554e4c8-ccd0-4f38-8bad-3654500224b9",
+			"name": "不明",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 10251,
+			"vertexCount": 15,
+			"bounds": {
+				"min": [36.17032255447564, -0.22354451745805548, 40.768168291819094],
+				"max": [39.08024152588684, 2.1647307752810043, 43.118004229496165]
+			}
+		},
+		{
+			"id": "stair-6-1",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 10266,
+			"vertexCount": 216,
+			"bounds": {
+				"min": [29.25, -0.5408258438110352, 57.875],
+				"max": [30, 0.8193162083625793, 60.125]
+			}
+		},
+		{
+			"id": "stair-6-2",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 10482,
+			"vertexCount": 288,
+			"bounds": {
+				"min": [0, 0.6744081377983093, 56.125],
+				"max": [0.75, 2.5280990600585938, 59.125]
+			}
+		},
+		{
+			"id": "stair-7-1",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 10770,
+			"vertexCount": 336,
+			"bounds": {
+				"min": [19.5, 0.2877841889858246, 62.625],
+				"max": [20.25, 2.330518960952759, 66.125]
+			}
+		},
+		{
+			"id": "stair-7-2",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 11106,
+			"vertexCount": 360,
+			"bounds": {
+				"min": [14.125, 0.11546139419078827, 60.75],
+				"max": [17.875, 2.330657720565796, 61.5]
+			}
+		},
+		{
+			"id": "stair-8-1",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 11466,
+			"vertexCount": 336,
+			"bounds": {
+				"min": [6.25, 0.6841505765914917, 63.875],
+				"max": [7, 2.831087112426758, 67.375]
+			}
+		},
+		{
+			"id": "stair-8-2",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 11802,
+			"vertexCount": 360,
+			"bounds": {
+				"min": [7.5, 0.6155474185943604, 63.375],
+				"max": [8.25, 2.83105731010437, 67.125]
 			}
 		}
 	],

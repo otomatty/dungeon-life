@@ -73,7 +73,7 @@ function vector(values: readonly unknown[]): Vec3 {
 	return [number(values[0]), number(values[1]), number(values[2])];
 }
 
-function bufferView(json: Record<string, unknown>, bin: Uint8Array, id: unknown): Uint8Array {
+export function bufferView(json: Record<string, unknown>, bin: Uint8Array, id: unknown): Uint8Array {
 	const view = object(array(json["bufferViews"])[index(id)]);
 	if (view["buffer"] !== 0) throw new Error("Expected embedded GLB buffer");
 	const start = index(view["byteOffset"] ?? 0);

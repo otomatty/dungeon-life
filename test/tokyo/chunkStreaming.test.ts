@@ -1,7 +1,11 @@
 import { expect, it } from "vitest";
 import { chunkLocations } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import { BENCH_ROUTE, BENCH_SECONDS, benchPose } from "../../prototypes/shibuya/src/shared/bench.ts";
-import { chunkSelection, DEFAULT_DISTANCE } from "../../prototypes/shibuya/src/shared/chunkStreaming.ts";
+import {
+	chunkSelection,
+	DEFAULT_DISTANCE,
+	streamingRange,
+} from "../../prototypes/shibuya/src/shared/chunkStreaming.ts";
 import type { Quality } from "../../prototypes/shibuya/src/shared/quality.ts";
 
 const chunks = chunkLocations({ minEast: -300, maxNorth: 300, width: 600, height: 600 });
@@ -36,4 +40,23 @@ it.each(["low", "mid", "high"] as const)("can preload the whole benchmark route 
 	for (let time = 0; time <= BENCH_SECONDS; time += 0.1) {
 		for (const chunk of select(benchPose(time).position, quality).load) expect(preloaded.has(chunk)).toBe(true);
 	}
+});
+
+it("streams out to the top ray of a shallow camera on medium and high quality", () => {
+	const view = { pitch: Math.PI / 12, height: 7, aspect: 16 / 9 };
+	const reach = 7 / Math.tan((4 * Math.PI) / 180);
+	expect(streamingRange("mid", 26, 130, view).load).toBeCloseTo(reach);
+	expect(streamingRange("high", 26, 80, view).load).toBe(80);
+	expect(streamingRange("mid", 26, 130, { ...view, pitch: 0 }).load).toBe(130);
+});
+
+it("keeps the low-quality load radius at most 60 and fogs to the loading radius", () => {
+	const range = streamingRange("low", 60, 300, { pitch: Math.PI / 12, height: 15, aspect: 16 / 9 });
+	expect(range.load).toBe(60);
+	expect(range.fogEnd).toBeGreaterThan(60);
+	expect(range.fogEnd).toBeLessThan(120);
+	expect(streamingRange("low", 60, 300, { pitch: Math.PI / 12, height: 15, aspect: 2 }).fogEnd).toBeLessThan(
+		range.fogEnd,
+	);
+	expect(streamingRange("low", 26, 20).fogEnd).toBe(20);
 });

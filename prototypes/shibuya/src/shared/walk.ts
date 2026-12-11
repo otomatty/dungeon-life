@@ -1,3 +1,4 @@
+import type { Deck } from "./deck.ts";
 import { gridIndex, neighbors, type GridSpec, type Ground } from "./grid.ts";
 import type { Point } from "./orbit.ts";
 
@@ -6,6 +7,7 @@ export const PLAYER_RADIUS = 0.42;
 export interface WalkGrid {
 	grid: GridSpec;
 	ground: Ground;
+	deck?: Deck;
 	metersPerUnit: number;
 }
 
