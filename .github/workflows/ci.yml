@@ -1,4 +1,4 @@
-# 自動プレイ (#15)、JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
+# JS の容量 (#23)、アセットの検品 (#43) は各 issue で足す。
 # 通しのテスト(#14)は遅いので、別のジョブ `e2e` に分け、`check` と並べて動かす。失敗時の成果物はそのジョブで残す。
 name: CI
 
@@ -41,6 +41,8 @@ jobs:
       # ブラウザのテスト用。Playwright の版は package.json で固定してあり、その版に合う Chromium が入る。
       - run: bun x playwright install --with-deps chromium
       - run: bun run test:coverage
+      # 自動プレイ(#15)。少数の種で、異常(進めなくなる、例外)がないことだけを見る。難易度は見ない。
+      - run: bun run autoplay --seeds 100
       - run: bun run build
 
   e2e:

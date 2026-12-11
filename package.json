@@ -18,6 +18,7 @@
 		"e2e": "playwright test",
 		"test:browser": "vp test --project browser --project touch",
 		"test:coverage": "vp test --coverage && bun scripts/check-coverage.ts",
+		"autoplay": "bun scripts/autoplay.ts",
 		"typecheck": "cf workers types && bun run typecheck:tsc",
 		"typecheck:tsc": "tsc -p tsconfig.client.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.node.json && tsc -p tsconfig.e2e.json"
 	},

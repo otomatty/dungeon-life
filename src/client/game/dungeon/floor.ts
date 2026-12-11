@@ -86,6 +86,30 @@ function randomSpot(room: Room, random: Random): Pos {
 	};
 }
 
+/** Samples the room in the usual order until a spot can be used. */
+export function findRoomSpot(room: Room, random: Random, canPlace: (spot: Pos) => boolean): Pos | undefined {
+	for (let attempt = 0; attempt < 60; attempt++) {
+		const spot = randomSpot(room, random);
+		if (canPlace(spot)) return spot;
+	}
+	return undefined;
+}
+
+/** Counts the tiles reachable without crossing any of the chest tiles. */
+function reachableTileCount(open: readonly boolean[], start: number, chests: ReadonlySet<number>): number {
+	const queue = [start];
+	const visited = new Set(queue);
+	for (const tile of queue) {
+		// The floor always has a wall around its edge, so horizontal steps cannot wrap across rows.
+		for (const next of [tile - 1, tile + 1, tile - FLOOR_WIDTH, tile + FLOOR_WIDTH]) {
+			if (open[next] !== true || chests.has(next) || visited.has(next)) continue;
+			visited.add(next);
+			queue.push(next);
+		}
+	}
+	return visited.size;
+}
+
 /** Builds one floor. The same seed and floor number always give the same floor. */
 export function generateFloor(seed: number, floor: number): FloorPlan {
 	const random = createRandom(seed * 7919 + floor * 104729);
@@ -134,13 +158,10 @@ export function generateFloor(seed: number, floor: number): FloorPlan {
 	const key = (pos: Pos) => pos.tz * FLOOR_WIDTH + pos.tx;
 	/** A free floor tile inside a room that nothing else stands on yet. */
 	const place = (room: Room): Pos => {
-		for (let attempt = 0; attempt < 60; attempt++) {
-			const spot = randomSpot(room, random);
-			if (taken.has(key(spot))) continue;
-			taken.add(key(spot));
-			return spot;
-		}
-		throw new Error("No free tile left in a room");
+		const spot = findRoomSpot(room, random, (candidate) => !taken.has(key(candidate)));
+		if (spot === undefined) throw new Error("No free tile left in a room");
+		taken.add(key(spot));
+		return spot;
 	};
 
 	const firstRoom = rooms[0];
@@ -180,9 +201,22 @@ export function generateFloor(seed: number, floor: number): FloorPlan {
 			const kind = pick(random, kinds);
 			if (room !== undefined && kind !== undefined) monsters.push({ ...place(room), kind });
 		}
+		const chestTiles = new Set<number>();
+		const openCount = open.filter(Boolean).length;
 		for (let i = randomInt(random, 1, 2); i > 0; i--) {
 			const room = pick(random, others);
-			if (room !== undefined) chests.push({ ...place(room), mimic: floor >= 2 && random() < 0.18 });
+			if (room === undefined) continue;
+			const spot = findRoomSpot(room, random, (candidate) => {
+				const tile = key(candidate);
+				if (taken.has(tile)) return false;
+				chestTiles.add(tile);
+				const connected = reachableTileCount(open, key(start), chestTiles) === openCount - chestTiles.size;
+				if (!connected) chestTiles.delete(tile);
+				return connected;
+			});
+			if (spot === undefined) continue;
+			taken.add(key(spot));
+			chests.push({ ...spot, mimic: floor >= 2 && random() < 0.18 });
 		}
 	}
 
