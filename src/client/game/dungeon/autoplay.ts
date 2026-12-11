@@ -2,7 +2,7 @@ import type { Facing } from "../../../shared/save.ts";
 import { enemiesInView, stepTowards } from "./auto.ts";
 import { ITEM_KINDS, type ItemKind, type MobKind } from "./content.ts";
 import { isOpen, type Pos } from "./floor.ts";
-import { Run, type Mob, type RunEvent } from "./run.ts";
+import { Run, type Mob } from "./run.ts";
 
 export interface AutoplayOptions {
 	/** この手数を超えたら打ち切って異常にする。既定 20000。 */
@@ -228,19 +228,17 @@ function invalidState(run: Run): string | null {
 }
 
 function deathCause(run: Run): DeathCause | null {
-	const strike = run.events.findLast(
-		(event): event is Extract<RunEvent, { type: "strike" }> & { by: number } =>
-			event.type === "strike" && typeof event.by === "number",
-	);
-	if (strike !== undefined) {
+	const damageIndex = run.events.findLastIndex((event) => event.type === "damage" && event.onHero);
+	const strike = run.events[damageIndex - 1];
+	if (strike?.type === "strike" && typeof strike.by === "number") {
 		const mob = run.mobs.find((candidate) => candidate.id === strike.by);
 		return mob === undefined ? null : { type: "mob", kind: mob.kind };
 	}
 	return run.hero.food === 0 ? { type: "hunger" } : null;
 }
 
-function anomalyAt(run: Run, type: AnomalyType, reason: string): Anomaly {
-	const { floor, turn, hero } = run;
+function anomalyAt(run: Run, type: AnomalyType, reason: string, floor = run.floor): Anomaly {
+	const { turn, hero } = run;
 	return { type, floor, turn, detail: `${floor}階 ${turn}手目 主人公(${hero.tx}, ${hero.tz})で${reason}` };
 }
 
@@ -275,10 +273,13 @@ export function autoplay(run: Run, options: AutoplayOptions = {}): RunReport {
 			const blocked = takeTurn(run, policy, route);
 			if (blocked !== null) anomaly = anomalyAt(run, "noWayOn", blocked);
 		} catch (error) {
-			anomaly = anomalyAt(run, "exception", `例外が発生した (${exceptionMessage(error)})`);
+			anomaly = anomalyAt(run, "exception", `例外が発生した (${exceptionMessage(error)})`, currentFloor.floor);
+			break;
+		} finally {
+			currentFloor.turns += run.turn - turnBefore;
+			lightRanOut ||= run.hero.light === 0;
 		}
 
-		currentFloor.turns += run.turn - turnBefore;
 		if (run.floor !== currentFloor.floor) {
 			currentFloor.passed = true;
 			currentFloor = { floor: run.floor, turns: 0, passed: false };
@@ -286,7 +287,6 @@ export function autoplay(run: Run, options: AutoplayOptions = {}): RunReport {
 			route.lastEnemy = null;
 		}
 		if (route.leave === "gate") currentFloor.passed = true;
-		lightRanOut ||= run.hero.light === 0;
 		if (run.outcome === "dead") death = deathCause(run);
 		anomaly ??= inspect(run, maxTurns, death);
 		if (run.outcome !== null || anomaly !== null) break;

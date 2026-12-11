@@ -56,12 +56,19 @@ if (summary.anomalies.length > 0) {
 try {
 	const summaryFile = process.env["GITHUB_STEP_SUMMARY"] ?? "";
 	if (summaryFile !== "") appendFileSync(summaryFile, `\n${markdown}\n`);
+} catch (error) {
+	const detail = error instanceof Error ? error.message : String(error);
+	console.error(`GitHub Actions の要約に追記できません。 ${detail}`);
+	process.exitCode = 1;
+}
+
+try {
 	if (json !== undefined) {
 		const result = { options: { from, to, seeds, retreat }, summary, reports };
 		writeFileSync(json, `${JSON.stringify(result, null, "\t")}\n`);
 	}
 } catch (error) {
 	const detail = error instanceof Error ? error.message : String(error);
-	console.error(`集計を書き出せません。 ${detail}`);
+	console.error(`JSON を書き出せません。 ${detail}`);
 	process.exitCode = 1;
 }

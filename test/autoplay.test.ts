@@ -234,7 +234,7 @@ describe("画面なしの探索", () => {
 		expect(run.mobs).toEqual([]);
 	});
 
-	it("魔物が原因の死を種類付きで記録し、空腹より優先する", () => {
+	it("満腹度が0でも、魔物の攻撃で倒れたときは魔物の種類を記録する", () => {
 		const run = corridor();
 		run.hero.food = 0;
 		run.hero.bag.bread = 0;
@@ -247,6 +247,22 @@ describe("画面なしの探索", () => {
 			lightRanOut: false,
 			hp: 0,
 		});
+	});
+
+	it("魔物の攻撃でHPが1残り、同じ手に空腹で倒れたら餓死と記録する", () => {
+		const run = corridor();
+		Object.assign(run.hero, { hp: 2, food: 0 });
+		Object.assign(run.hero.bag, { potion: 0, bread: 0, recall: 0 });
+		run.mobs = [{ ...slime(2, 1), attack: 1, energy: 0 }];
+
+		const report = autoplay(run);
+
+		expect(run.events.filter((event) => event.type === "strike" && event.by === 1)).toHaveLength(1);
+		expect(run.events.filter((event) => event.type === "damage" && event.onHero)).toEqual([
+			expect.objectContaining({ amount: 1 }),
+			expect.objectContaining({ amount: 1 }),
+		]);
+		expect(report).toMatchObject({ outcome: "dead", death: { type: "hunger" }, turns: 1 });
 	});
 
 	it("探索中に灯りが切れ、その状態で餓死したことを記録する", () => {
@@ -346,6 +362,27 @@ describe("探索の異常", () => {
 		}
 	});
 
+	it("次の階の生成に失敗したら、元の階での例外として記録する", () => {
+		const run = corridor();
+		Object.assign(run.hero, run.plan.stairs);
+		run.seen = run.plan.open.map(Boolean);
+		const generate = vi.spyOn(floor, "generateFloor").mockImplementationOnce(() => {
+			throw new Error("次の階を作れない");
+		});
+		try {
+			const report = autoplay(run);
+
+			expect(report).toMatchObject({
+				outcome: "anomaly",
+				anomaly: { type: "exception", floor: 1, detail: "1階 0手目 主人公(4, 1)で例外が発生した (次の階を作れない)" },
+				deepestFloor: 1,
+			});
+			expect(report.floors).toEqual([{ floor: 1, turns: 0, passed: false }]);
+		} finally {
+			generate.mockRestore();
+		}
+	});
+
 	const invalidStates: readonly [string, (run: Run) => void][] = [
 		[
 			"主人公が歩けないマス",
@@ -419,7 +456,21 @@ describe("探索の異常", () => {
 			(run) => {
 				run.hero.hp = 0;
 				run.outcome = "dead";
-				run.events.push({ type: "strike", by: 89, towards: run.hero });
+				run.events.push(
+					{ type: "strike", by: 89, towards: run.hero },
+					{ type: "damage", at: run.hero, amount: 1, onHero: true },
+				);
+			},
+		],
+		[
+			"倒れた原因が分からない",
+			(run) => {
+				run.hero.hp = 0;
+				run.outcome = "dead";
+				run.events.push(
+					{ type: "strike", by: "hero", towards: run.hero },
+					{ type: "damage", at: run.hero, amount: 1, onHero: true },
+				);
 			},
 		],
 	];
