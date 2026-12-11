@@ -18,6 +18,8 @@ const OUTBOUND = [
 	{ from: ALLEY_BEND_MIDDLE, to: ALLEY_BEND_NORTH, start: 12.5, end: 13.2 },
 	{ from: ALLEY_BEND_NORTH, to: ALLEY_END, start: 13.2, end: 15 },
 ];
+export const BENCH_ROUTE = [ORIGIN, ...OUTBOUND.map(({ to }) => to)];
+
 export function benchPose(seconds: number) {
 	const time = Math.min(BENCH_SECONDS, Math.max(0, seconds));
 	const yaw = (time / ORBIT_SECONDS) * 2 * Math.PI;

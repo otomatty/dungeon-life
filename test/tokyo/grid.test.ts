@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { buildGround, isBlocked } from "../../prototypes/shibuya/src/shared/grid.ts";
+import { buildGround, footprintMinHeight, isBlocked, markCliffs } from "../../prototypes/shibuya/src/shared/grid.ts";
 
 it("rasterizes road heights, fills gaps and blocks even a corner covered by a building", () => {
 	const grid = { minEast: 0, maxNorth: 2, width: 3, height: 2 };
-	const ground = buildGround(
+	const { ground } = buildGround(
 		grid,
 		[
 			{
@@ -22,11 +22,40 @@ it("rasterizes road heights, fills gaps and blocks even a corner covered by a bu
 				[2.8, 2.2, 5],
 			],
 		],
+		Float32Array.of(1, 1, 1, 1, 3, 3),
 	);
 	expect([...ground.kinds]).toEqual([2, 0, 0, 2, 2, 0]);
-	expect([...ground.heights]).toEqual([1, 1, 1, 1, 3, 3]);
+	expect([...ground.heights]).toEqual([1, 2, 1.5, 1, 3, 3.5]);
 	expect([...ground.blocked]).toEqual([0, 0, 1, 0, 0, 0]);
 	expect(isBlocked(grid, ground, 2.5, 1.5)).toBe(true);
 	expect(isBlocked(grid, ground, -0.01, 1.5)).toBe(true);
 	expect(isBlocked(grid, ground, 1.5, 0.5)).toBe(false);
+});
+
+it("marks both sides of sharp steps and keeps buildings and steps between roads", () => {
+	const grid = { minEast: 0, maxNorth: 1, width: 7, height: 1 };
+	const ground = {
+		heights: Float32Array.of(0, 2, 1, 3, 3, 5, 6),
+		kinds: Uint8Array.of(1, 1, 1, 0, 0, 0, 0),
+		blocked: Uint8Array.of(0, 0, 0, 0, 0, 1, 0),
+	};
+	expect(markCliffs(grid, ground, Float32Array.of(0, 2, 1, NaN, NaN, NaN, NaN))).toBe(3);
+	expect(ground.blocked).toEqual(Uint8Array.of(0, 0, 2, 2, 2, 1, 0));
+	expect(isBlocked(grid, ground, 2.5, 0.5)).toBe(true);
+});
+
+it("samples the building footprint and its one-cell border", () => {
+	const grid = { minEast: 0, maxNorth: 5, width: 5, height: 5 };
+	const heights = new Float32Array(25).fill(4);
+	heights[18] = -2;
+	heights[24] = -10;
+	expect(
+		footprintMinHeight(grid, heights, [
+			[
+				[2.1, 2.1, 0],
+				[2.9, 2.1, 0],
+				[2.1, 2.9, 0],
+			],
+		]),
+	).toBe(-2);
 });

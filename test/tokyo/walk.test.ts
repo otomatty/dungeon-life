@@ -19,13 +19,14 @@ const WALL = makeMap(Array.from({ length: 25 }, (_, i) => Number(i % 5 === 2)));
 const RADIUS = 0.2;
 
 describe("Shibuya walking grid", () => {
-	it("stops a circle at the wall even if the step would cross it", () => {
-		const stopped = walk(WALL, { x: 0.5, z: 1.25 }, { x: 1.5, z: 0 }, RADIUS);
+	it.each([1, 2])("stops a circle at blocked cell type %d even if the step would cross it", (blocked) => {
+		const wall = makeMap(Array.from({ length: 25 }, (_, i) => (i % 5 === 2 ? blocked : 0)));
+		const stopped = walk(wall, { x: 0.5, z: 1.25 }, { x: 1.5, z: 0 }, RADIUS);
 		expect(stopped.x).toBeGreaterThan(0.6);
 		expect(stopped.x).toBeLessThan(0.8);
 		expect(stopped.z).toBe(1.25);
-		expect(canStand(WALL, { x: 0.85, z: 1.25 }, RADIUS)).toBe(false);
-		expect(canStand(WALL, { x: 0.1, z: 1.25 }, RADIUS)).toBe(false);
+		expect(canStand(wall, { x: 0.85, z: 1.25 }, RADIUS)).toBe(false);
+		expect(canStand(wall, { x: 0.1, z: 1.25 }, RADIUS)).toBe(false);
 	});
 
 	it("slides along the wall on diagonal input", () => {

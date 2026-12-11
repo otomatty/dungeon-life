@@ -5,7 +5,8 @@ import { createEscapeGame } from "./escape/game.ts";
 import { createHud, showBenchResult } from "./hud.ts";
 import { createInput } from "./input.ts";
 import { loadScene } from "./scene.ts";
-import { BENCH_SECONDS, benchPose } from "./shared/bench.ts";
+import { BENCH_ROUTE, BENCH_SECONDS, benchPose } from "./shared/bench.ts";
+import { DEFAULT_DISTANCE } from "./shared/chunkStreaming.ts";
 import { readDataSource } from "./shared/dataSource.ts";
 import { approachYaw, facingColumn, movement } from "./shared/orbit.ts";
 import { adjustQuality, QUALITY, QUALITY_WINDOW_MS, readQuality, type Quality } from "./shared/quality.ts";
@@ -13,7 +14,6 @@ import { groundHeight, nearestWalkable, PLAYER_RADIUS, walk } from "./shared/wal
 
 const PLAYER_SPEED = 3.4;
 const DEFAULT_PITCH = 30;
-const DEFAULT_DISTANCE = 26;
 const MAX_VIGNETTE_OPACITY = 0.25;
 
 function readNumber(query: URLSearchParams, key: string, fallback = 0): number {
@@ -72,6 +72,14 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 	let appliedQuality: Quality | undefined;
 	let qualityMode = state.qualityMode;
 	let activeQuality: Quality = qualityMode === "auto" ? "mid" : qualityMode;
+	loaded.updateChunks(
+		player,
+		activeQuality,
+		state.distance,
+		escape ? state.distance + escape.sight : undefined,
+		bench ? BENCH_ROUTE : undefined,
+	);
+	await loaded.waitForChunks();
 	let fastMs = 0;
 	const recentFrames: number[] = [];
 	const benchFrames: number[] = [];
@@ -160,6 +168,8 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 			player = next;
 		}
 
+		if (bench) loaded.setChunkQuality(activeQuality);
+		else loaded.updateChunks(player, activeQuality, state.distance, escape ? state.distance + escape.sight : undefined);
 		const groundY = groundHeight(walkMap, player);
 		hero.setPosition(player.x, player.z, groundY);
 		hero.object.rotation.y = yaw;
@@ -191,6 +201,9 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 			renderer,
 			bench ? `${label} · 計測 ${Math.min(benchTime, BENCH_SECONDS).toFixed(1)} / ${BENCH_SECONDS} 秒` : label,
 			player,
+			groundY * walkMap.metersPerUnit,
+			loaded.chunkCount,
+			loaded.totalChunks,
 		);
 		if (firstFrame) {
 			status.hidden = true;

@@ -9,7 +9,7 @@ export interface Placement extends Rectangle {
 }
 
 const MAX_ATLAS_SIZE = 4096;
-const ATLAS_DIMENSIONS = [1024, 2048, MAX_ATLAS_SIZE];
+const ATLAS_DIMENSIONS = Array.from({ length: Math.log2(MAX_ATLAS_SIZE) + 1 }, (_, exponent) => 2 ** exponent);
 
 export class AtlasOverflow extends Error {
 	constructor() {

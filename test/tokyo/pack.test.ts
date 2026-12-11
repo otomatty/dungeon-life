@@ -24,8 +24,8 @@ it("chooses the smallest rectangular atlas and returns rectangles in input order
 			).toBe(true);
 		}
 	}
-	expect(packAtlas([{ width: 4, height: 5 }])).toMatchObject({ width: 1024, height: 1024 });
-	expect(packAtlas([{ width: 4, height: 3000 }])).toMatchObject({ width: 1024, height: 4096 });
+	expect(packAtlas([{ width: 4, height: 5 }])).toMatchObject({ width: 4, height: 8 });
+	expect(packAtlas([{ width: 4, height: 3000 }])).toMatchObject({ width: 4, height: 4096 });
 });
 
 it("fills gaps below shorter rectangles before increasing the atlas area", () => {

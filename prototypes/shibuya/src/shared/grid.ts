@@ -26,7 +26,7 @@ export function gridIndex(grid: GridSpec, east: number, north: number): number {
 
 export function isBlocked(grid: GridSpec, ground: Ground, east: number, north: number): boolean {
 	const index = gridIndex(grid, east, north);
-	return index < 0 || ground.blocked[index] === 1;
+	return index < 0 || ground.blocked[index] !== 0;
 }
 
 export function sampleTriangle([a, b, c]: Triangle, east: number, north: number): number | undefined {
@@ -78,52 +78,197 @@ function overlapsCell(triangle: Triangle, east: number, north: number): boolean 
 	return true;
 }
 
-function fillHeights(grid: GridSpec, heights: Float32Array): void {
-	const queue: number[] = [];
-	for (let i = 0; i < heights.length; i++) {
-		if (Number.isFinite(heights[i])) queue.push(i);
+export function footprintMinHeight(grid: GridSpec, heights: Float32Array, triangles: readonly Triangle[]): number {
+	let min = Infinity;
+	const sampleFootprint = (triangle: Triangle) => {
+		rasterize(grid, triangle, (index, east, north) => {
+			if (!overlapsCell(triangle, east, north)) return;
+			const row = Math.floor(index / grid.width);
+			const col = index % grid.width;
+			for (let y = Math.max(0, row - 1); y <= Math.min(grid.height - 1, row + 1); y++) {
+				for (let x = Math.max(0, col - 1); x <= Math.min(grid.width - 1, col + 1); x++) {
+					min = Math.min(min, heights[y * grid.width + x] ?? Infinity);
+				}
+			}
+		});
+	};
+	for (const triangle of triangles) sampleFootprint(triangle);
+	return min;
+}
+
+const CLIFF_STEP_METERS = 1;
+
+export function markCliffs(grid: GridSpec, ground: Ground, roadHeights: Float32Array): number {
+	const { heights, blocked } = ground;
+	let count = 0;
+	for (const [index, height] of heights.entries()) {
+		if (blocked[index] !== 0) continue;
+		const road = Number.isFinite(roadHeights[index]);
+		if (
+			neighbors(index, grid.width).some(
+				(next) =>
+					!(road && Number.isFinite(roadHeights[next])) &&
+					Math.abs(height - (heights[next] ?? height)) > CLIFF_STEP_METERS,
+			)
+		) {
+			blocked[index] = 2;
+			count++;
+		}
 	}
-	if (queue.length === 0) throw new Error("No road heights in grid");
+	return count;
+}
+
+const ROAD_TOLERANCE = 2.5;
+const SMOOTH_PASSES = 30;
+const MAX_ROAD_EDGE_STEP = 0.5;
+
+export function isGroundRoadHeight(height: number, alignedDem: number): boolean {
+	return Math.abs(height - alignedDem) <= ROAD_TOLERANCE;
+}
+
+export function median(values: number[]): number {
+	values.sort((a, b) => a - b);
+	const index = Math.floor(values.length / 2);
+	const middle = values[index];
+	if (middle === undefined) throw new Error("Cannot compute median of an empty sample");
+	return values.length % 2 === 0 ? ((values[index - 1] ?? middle) + middle) / 2 : middle;
+}
+
+export function neighbors(index: number, width: number): number[] {
+	return [index % width > 0 ? index - 1 : -1, index % width < width - 1 ? index + 1 : -1, index - width, index + width];
+}
+
+function fillResiduals({ width }: GridSpec, residuals: Float32Array): void {
+	const queue: number[] = [];
+	for (let i = 0; i < residuals.length; i++) {
+		if (Number.isFinite(residuals[i])) queue.push(i);
+	}
+	if (queue.length === 0) {
+		residuals.fill(0);
+		return;
+	}
 	for (let head = 0; head < queue.length; head++) {
 		const index = queue[head];
-		if (index === undefined) throw new Error("Missing height queue entry");
-		const value = heights[index];
-		if (value === undefined) throw new Error("Missing height");
-		for (const neighbor of [
-			index % grid.width > 0 ? index - 1 : -1,
-			index % grid.width < grid.width - 1 ? index + 1 : -1,
-			index - grid.width,
-			index + grid.width,
-		]) {
-			if (Number.isNaN(heights[neighbor])) {
-				heights[neighbor] = value;
+		if (index === undefined) throw new Error("Missing residual queue entry");
+		const value = residuals[index] ?? 0;
+		for (const neighbor of neighbors(index, width)) {
+			if (Number.isNaN(residuals[neighbor])) {
+				residuals[neighbor] = value;
 				queue.push(neighbor);
 			}
 		}
 	}
 }
 
-export function buildGround(grid: GridSpec, roads: readonly RoadTriangle[], buildings: readonly Triangle[]): Ground {
+function smoothResiduals(
+	{ width, height }: GridSpec,
+	residuals: Float32Array,
+	roads: Float32Array,
+	dem: Float32Array,
+	offset: number,
+): Float32Array {
+	const lower = new Float64Array(residuals.length).fill(-Infinity);
+	const upper = new Float64Array(residuals.length).fill(Infinity);
+	for (const [index, road] of roads.entries()) {
+		if (!Number.isFinite(road)) continue;
+		for (const neighbor of neighbors(index, width)) {
+			if (!Number.isNaN(roads[neighbor])) continue;
+			const base = (dem[neighbor] ?? 0) + offset;
+			lower[neighbor] = Math.max(lower[neighbor] ?? -Infinity, road - MAX_ROAD_EDGE_STEP - base);
+			upper[neighbor] = Math.min(upper[neighbor] ?? Infinity, road + MAX_ROAD_EDGE_STEP - base);
+		}
+	}
+	let current = residuals;
+	let next: Float32Array = new Float32Array(residuals.length);
+	for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+		for (let row = 0; row < height; row++) {
+			for (let col = 0; col < width; col++) {
+				const index = row * width + col;
+				if (Number.isFinite(roads[index])) {
+					next[index] = current[index] ?? 0;
+					continue;
+				}
+				let sum = 0;
+				let count = 0;
+				for (let y = Math.max(0, row - 1); y <= Math.min(height - 1, row + 1); y++) {
+					for (let x = Math.max(0, col - 1); x <= Math.min(width - 1, col + 1); x++) {
+						sum += current[y * width + x] ?? 0;
+						count++;
+					}
+				}
+				const min = lower[index] ?? -Infinity;
+				const max = upper[index] ?? Infinity;
+				// When fixed roads disagree by more than twice the limit, minimize the larger step.
+				next[index] = min > max ? (min + max) / 2 : Math.min(max, Math.max(min, sum / count));
+			}
+		}
+		[current, next] = [next, current];
+	}
+	return current;
+}
+
+export function buildGround(
+	grid: GridSpec,
+	roads: readonly RoadTriangle[],
+	buildings: readonly Triangle[],
+	dem: Float32Array,
+) {
 	const count = grid.width * grid.height;
-	const heights = new Float32Array(count).fill(NaN);
+	if (dem.length !== count || !dem.every((value) => Number.isFinite(value))) {
+		throw new Error("Invalid DEM grid");
+	}
+	const roadHeights = new Float32Array(count).fill(NaN);
 	const kinds = new Uint8Array(count);
 	const blocked = new Uint8Array(count);
-	for (const { positions, kind } of roads) {
-		rasterize(grid, positions, (index, east, north) => {
-			const up = sampleTriangle(positions, east, north);
-			if (up === undefined) return;
-			const previous = heights[index] ?? NaN;
-			if (Number.isNaN(previous) || up >= previous) {
-				heights[index] = up;
-				kinds[index] = kind;
-			}
-		});
+	const visitRoads = (visit: (index: number, up: number, kind: number) => void) => {
+		for (const { positions, kind } of roads) {
+			rasterize(grid, positions, (index, east, north) => {
+				const up = sampleTriangle(positions, east, north);
+				if (up !== undefined) visit(index, up, kind);
+			});
+		}
+	};
+	// Use one preliminary road height per cell, independent of triangle density.
+	visitRoads((index, up) => {
+		const previous = roadHeights[index];
+		if (previous === undefined || Number.isNaN(previous) || up > previous) roadHeights[index] = up;
+	});
+	const differences = [];
+	for (const [index, height] of roadHeights.entries()) {
+		if (Number.isFinite(height)) differences.push(height - (dem[index] ?? 0));
 	}
-	fillHeights(grid, heights);
+	const offset = differences.length === 0 ? 0 : median(differences);
+	roadHeights.fill(NaN);
+	const rejected = new Uint8Array(count);
+	let elevatedCells = 0;
+	visitRoads((index, up, kind) => {
+		if (!isGroundRoadHeight(up, (dem[index] ?? 0) + offset)) {
+			if (rejected[index] === 0) elevatedCells++;
+			rejected[index] = 1;
+			return;
+		}
+		const previous = roadHeights[index] ?? NaN;
+		if (Number.isNaN(previous) || up >= previous) {
+			roadHeights[index] = up;
+			kinds[index] = kind;
+		}
+	});
+	const residuals = roadHeights.map((height, index) => height - ((dem[index] ?? 0) + offset));
+	fillResiduals(grid, residuals);
+	const smoothed = smoothResiduals(grid, residuals, roadHeights, dem, offset);
+	const heights = new Float32Array(count);
+	let minHeight = Infinity;
+	let maxHeight = -Infinity;
+	for (const [index, height] of roadHeights.entries()) {
+		const value = Number.isFinite(height) ? height : Math.fround((dem[index] ?? 0) + offset + (smoothed[index] ?? 0));
+		heights[index] = value;
+		minHeight = Math.min(minHeight, value);
+		maxHeight = Math.max(maxHeight, value);
+	}
 	for (const triangle of buildings) {
 		rasterize(grid, triangle, (index, east, north) => {
 			if (overlapsCell(triangle, east, north)) blocked[index] = 1;
 		});
 	}
-	return { heights, kinds, blocked };
+	return { ground: { heights, kinds, blocked }, roadHeights, terrain: { offset, minHeight, maxHeight, elevatedCells } };
 }

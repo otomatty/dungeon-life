@@ -54,6 +54,14 @@ export function enuFrame(origin: Geodetic) {
 	};
 	return {
 		direction,
+		geodetic(this: void, east: number, north: number): Geodetic {
+			const northward = -sinLat * north;
+			return fromEcef([
+				center[0] - sinLon * east + cosLon * northward,
+				center[1] + cosLon * east + sinLon * northward,
+				center[2] + cosLat * north,
+			]);
+		},
 		position([x, y, z]: Vec3): Vec3 {
 			return direction([x - center[0], y - center[1], z - center[2]]);
 		},

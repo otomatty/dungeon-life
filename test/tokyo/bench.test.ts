@@ -1,13 +1,13 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vite-plus/test";
-import world from "../../prototypes/shibuya/public/chunk-public/chunk.json";
+import world from "../../prototypes/shibuya/public/chunk-public/world.json";
 import groundUrl from "../../prototypes/shibuya/public/chunk-public/ground.bin?url&inline";
 import { BENCH_SECONDS, benchPose, benchStats } from "../../prototypes/shibuya/src/shared/bench.ts";
-import { readGround } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
+import { readGround, readWorld } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import { canStand, nearestWalkable, PLAYER_RADIUS, type WalkGrid } from "../../prototypes/shibuya/src/shared/walk.ts";
 
 function shippedWalkGrid(): WalkGrid {
-	const { grid, metersPerUnit } = world;
+	const { grid, metersPerUnit } = readWorld(world);
 	const bytes = Uint8Array.from(atob(groundUrl.slice(groundUrl.indexOf(",") + 1)), (char) => char.codePointAt(0) ?? 0);
 	return { grid, metersPerUnit, ground: readGround(bytes, grid) };
 }

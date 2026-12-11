@@ -18,17 +18,21 @@ export function buildingOcclusion(
 	material: MeshLambertMaterial,
 	bounds: readonly BuildingInfo["bounds"][],
 	{ width: bodyWidth, height: bodyHeight }: { width: number; height: number },
+	chunkTop: number,
 ) {
 	const body = { value: new Vector4() };
 	const projected = new Vector3();
 	const side = new Vector3();
-	const heights = Float32Array.from(bounds, ({ max }) => max[1]);
-	const cutHeights = new DataTexture(heights, heights.length, 1, RedFormat, FloatType);
+	const rowWidth = Math.max(1, Math.min(bounds.length, 1024));
+	const rows = Math.max(1, Math.ceil(bounds.length / rowWidth));
+	const pixels = new Float32Array(rowWidth * rows);
+	const cutHeights = new DataTexture(pixels, rowWidth, rows, RedFormat, FloatType);
 	cutHeights.needsUpdate = true;
 	const buildings = bounds.map((box) => ({ box, progress: 0 }));
 	material.onBeforeCompile = (shader) => {
 		shader.uniforms["heroBody"] = body;
 		shader.uniforms["cutHeights"] = { value: cutHeights };
+		shader.uniforms["cutRowWidth"] = { value: rowWidth };
 		shader.uniforms["interiorColor"] = { value: new Color(0x1b1e24) };
 		shader.vertexShader = shader.vertexShader
 			.replace(
@@ -53,6 +57,7 @@ export function buildingOcclusion(
 				uniform vec3 interiorColor;
 				flat varying uint vBuildingId;
 				varying float vWorldHeight;
+				uniform int cutRowWidth;
 				float bayer2(vec2 cell) {
 					return mod(dot(mod(cell, 2.0), vec2(2.0, 3.0)), 4.0);
 				}
@@ -64,7 +69,8 @@ export function buildingOcclusion(
 			.replace(
 				"#include <clipping_planes_fragment>",
 				`#include <clipping_planes_fragment>
-				if (vWorldHeight > texelFetch(cutHeights, ivec2(int(vBuildingId), 0), 0).r) discard;
+				int building = int(vBuildingId);
+				if (vWorldHeight > texelFetch(cutHeights, ivec2(building % cutRowWidth, building / cutRowWidth), 0).r) discard;
 				if (1.0 / gl_FragCoord.w <= heroBody.z - ${FRONT_CLEARANCE}) {
 					float distanceToBody = length(gl_FragCoord.xy - heroBody.xy);
 					float holes = 1.0 - smoothstep(heroBody.w * ${CLEAR_FRACTION}, heroBody.w, distanceToBody);
@@ -78,13 +84,23 @@ export function buildingOcclusion(
 			);
 	};
 
-	return (camera: PerspectiveCamera, focus: Vector3, feetY: number, width: number, height: number, seconds: number) => {
+	const update = (
+		camera: PerspectiveCamera,
+		focus: Vector3,
+		feetY: number,
+		width: number,
+		height: number,
+		seconds: number,
+	) => {
 		const feet = { x: focus.x, y: feetY, z: focus.z };
 		const chestHeight = focus.y - feetY;
 		for (const [index, building] of buildings.entries()) {
 			const cut = shouldCutBuilding(camera.position, feet, chestHeight, building.box);
 			building.progress = advanceCutaway(building.progress, cut, seconds);
-			heights[index] = cutawayHeight(building.box.max[1], feetY, building.progress);
+			const top = building.box.max[1];
+			const limit = cutawayHeight(top, feetY, building.progress);
+			// A packed roof vertex can decode just above the original building bounds.
+			pixels[index] = limit < top ? limit : chunkTop;
 		}
 		cutHeights.needsUpdate = true;
 		const depth = -projected.copy(focus).applyMatrix4(camera.matrixWorldInverse).z;
@@ -109,5 +125,11 @@ export function buildingOcclusion(
 			depth,
 			ditherRadius(radius, 2 * halfWidth),
 		);
+	};
+	return {
+		update,
+		dispose() {
+			cutHeights.dispose();
+		},
 	};
 }

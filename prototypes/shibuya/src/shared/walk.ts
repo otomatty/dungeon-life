@@ -1,4 +1,4 @@
-import type { GridSpec, Ground } from "./grid.ts";
+import { gridIndex, neighbors, type GridSpec, type Ground } from "./grid.ts";
 import type { Point } from "./orbit.ts";
 
 export const PLAYER_RADIUS = 0.42;
@@ -24,7 +24,7 @@ export function canStand({ grid, ground, metersPerUnit }: WalkGrid, { x, z }: Po
 	if (col - r < 0 || row - r < 0 || col + r >= grid.width || row + r >= grid.height) return false;
 	for (let j = Math.floor(row - r); j <= Math.floor(row + r); j++) {
 		for (let i = Math.floor(col - r); i <= Math.floor(col + r); i++) {
-			if (ground.blocked[j * grid.width + i] !== 1) continue;
+			if (ground.blocked[j * grid.width + i] === 0) continue;
 			const dx = col - clamp(col, i, i + 1);
 			const dz = row - clamp(row, j, j + 1);
 			if (dx * dx + dz * dz <= r * r) return false;
@@ -83,4 +83,30 @@ export function nearestWalkable(map: WalkGrid, from: Point, radius: number): Poi
 		}
 	}
 	return closest;
+}
+
+// Traverse the same cell centers and edges that a walking character can use.
+export function reachableCells(map: WalkGrid, from: Point, radius: number): Uint8Array {
+	const { grid, metersPerUnit } = map;
+	const visited = new Uint8Array(grid.width * grid.height);
+	const start = nearestWalkable(map, from, radius);
+	if (!start) return visited;
+	const index = gridIndex(grid, start.x * metersPerUnit, -start.z * metersPerUnit);
+	const queue = [index];
+	visited[index] = 1;
+	const center = (cell: number): Point => ({
+		x: (grid.minEast + (cell % grid.width) + 0.5) / metersPerUnit,
+		z: (Math.floor(cell / grid.width) - grid.maxNorth + 0.5) / metersPerUnit,
+	});
+	for (const current of queue) {
+		const a = center(current);
+		for (const next of neighbors(current, grid.width)) {
+			if (visited[next] !== 0) continue;
+			const b = center(next);
+			if (!canStand(map, b, radius) || !canStand(map, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, radius)) continue;
+			visited[next] = 1;
+			queue.push(next);
+		}
+	}
+	return visited;
 }

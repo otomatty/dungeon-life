@@ -11,11 +11,12 @@ export default defineConfig({
 	build: { outDir, emptyOutDir: true },
 	plugins: [
 		{
-			name: "remove-local-chunk",
+			name: "remove-local-world",
 			apply: "build",
 			closeBundle: {
 				order: "post",
 				handler() {
+					// Remove the local manifest, shared ground grid, and all four local chunk directories.
 					rmSync(resolve(outDir, "chunk"), { recursive: true, force: true });
 				},
 			},

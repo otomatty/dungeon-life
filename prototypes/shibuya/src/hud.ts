@@ -6,7 +6,15 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 	const frames: { at: number; ms: number }[] = [];
 	let previous: number | undefined;
 	const { dataset } = document.body;
-	return (at: number, renderer: WebGLRenderer, quality: string, { x, z }: Point) => {
+	return (
+		at: number,
+		renderer: WebGLRenderer,
+		quality: string,
+		{ x, z }: Point,
+		heightMeters: number,
+		chunkCount: number,
+		totalChunks: number,
+	) => {
 		if (previous !== undefined) frames.push({ at, ms: at - previous });
 		previous = at;
 		while ((frames[0]?.at ?? Infinity) < at - 1000) frames.shift();
@@ -25,6 +33,7 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 		dataset["frameMs"] = average.toFixed(2);
 		dataset["drawCalls"] = String(calls);
 		dataset["triangles"] = String(triangles);
+		dataset["chunks"] = String(chunkCount);
 		dataset["playerX"] = x.toFixed(4);
 		dataset["playerZ"] = z.toFixed(4);
 
@@ -33,7 +42,8 @@ export function createHud(element: HTMLElement, dataLabel: string) {
 			`描画 ${calls} 回 / ${triangles.toLocaleString("ja-JP")} 三角形 / テクスチャ ${textures}`,
 			`画質 ${quality} · ${width} × ${height}`,
 			`データ: ${dataLabel}`,
-			`位置 x ${x.toFixed(2)} / z ${z.toFixed(2)}`,
+			`区画 読み込み済み ${chunkCount} / ${totalChunks}`,
+			`位置 x ${x.toFixed(2)} / z ${z.toFixed(2)} / 高さ ${heightMeters.toFixed(2)} m`,
 		].join("\n");
 	};
 }

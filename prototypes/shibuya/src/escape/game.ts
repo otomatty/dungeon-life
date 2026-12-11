@@ -104,6 +104,9 @@ export function createEscapeGame(city: NonNullable<Awaited<ReturnType<typeof loa
 
 	return {
 		spawn: places.start,
+		get sight() {
+			return visibleDistance(run.minutes);
+		},
 		get canMove() {
 			return run.phase === "play" && !ui.reading;
 		},

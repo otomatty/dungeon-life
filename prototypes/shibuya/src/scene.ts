@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import {
+	BufferAttribute,
 	BufferGeometry,
 	CanvasTexture,
 	DirectionalLight,
 	DoubleSide,
-	Float32BufferAttribute,
+	IntType,
 	Fog,
 	HemisphereLight,
 	LinearFilter,
@@ -16,7 +17,6 @@ import {
 	Scene,
 	SRGBColorSpace,
 	Texture,
-	Uint32BufferAttribute,
 	Vector2,
 	Vector3,
 } from "three";
@@ -24,17 +24,18 @@ import { Actor } from "../../../src/client/game/Actor.ts";
 import { KIT_PIXELS_PER_UNIT } from "../../../src/client/game/art.ts";
 import knightUrl from "../../../src/client/assets/kit/knight.png";
 import { buildingOcclusion } from "./occlusion.ts";
-import { readBuildings, readGround } from "./shared/chunkFormat.ts";
-import type { BuildingInfo } from "./shared/chunkFormat.ts";
-import type { ChunkDirectory } from "./shared/dataSource.ts";
+import { readBuildings, readGround, readWorld } from "./shared/chunkFormat.ts";
+import type { BuildingInfo, ChunkLocation } from "./shared/chunkFormat.ts";
+import { chunkSelection, FOG_FAR_FACTOR, FOG_NEAR_FACTOR, MAX_CHUNK_LOADS } from "./shared/chunkStreaming.ts";
+import type { Point } from "./shared/orbit.ts";
+import type { Quality } from "./shared/quality.ts";
+import { isMissingWorld, WORLD_FILE, type ChunkDirectory } from "./shared/dataSource.ts";
 import type { Vec3 } from "./shared/geo.ts";
 import { groundHeight, type WalkGrid } from "./shared/walk.ts";
 
 const SKY_TOP = "#659cce";
 const HORIZON = "#e4edf2";
 const SKY_ROWS = 64;
-const FOG_NEAR_FACTOR = 1.6;
-const FOG_FAR_FACTOR = 5;
 // Raise diffuse daylight while leaving headroom for the lightest sidewalk texels.
 const HEMISPHERE = { sky: 0xe5f0ff, ground: 0xdad1c4, intensity: 2.6 };
 const SUN = { color: 0xfff5e8, intensity: 3.5, offset: new Vector3(-32, 27, 24) };
@@ -111,73 +112,46 @@ function isVec3(value: unknown): value is Vec3 {
 	return Array.isArray(value) && value.length === 3 && value.every((component) => Number.isFinite(component));
 }
 
-function readBounds(entry: unknown): BuildingInfo["bounds"] {
-	if (typeof entry === "object" && entry !== null && "bounds" in entry) {
-		const { bounds } = entry;
-		if (typeof bounds === "object" && bounds !== null && "min" in bounds && "max" in bounds) {
-			const { min, max } = bounds;
-			if (isVec3(min) && isVec3(max) && min[0] <= max[0] && min[1] <= max[1] && min[2] <= max[2]) {
-				return { min, max };
-			}
+function readBounds(box: unknown): BuildingInfo["bounds"] {
+	if (typeof box === "object" && box !== null && "min" in box && "max" in box) {
+		const { min, max } = box;
+		if (isVec3(min) && isVec3(max) && min[0] <= max[0] && min[1] <= max[1] && min[2] <= max[2]) {
+			return { min, max };
 		}
 	}
-	throw new Error("chunk.json の建物の外接箱が不正です");
+	throw new Error("chunk.json の外接箱が不正です");
 }
 
-async function loadManifest(directory: ChunkDirectory) {
-	const url = directory + "chunk.json";
+async function loadWorld(directory: ChunkDirectory) {
+	const url = directory + WORLD_FILE;
 	const response = await fetch(url);
-	const local = directory === "chunk/";
-	if (local && response.status === 404) return null;
+	if (isMissingWorld(directory, response.status, response.headers.get("content-type"))) return null;
 	if (!response.ok) throw new Error(`${url} (HTTP ${response.status})`);
-	let data: unknown;
-	try {
-		data = await response.json();
-	} catch (error) {
-		// A static server may serve its HTML entry point for a missing chunk.
-		if (local && error instanceof SyntaxError) return null;
-		throw error;
-	}
+	const data: unknown = await response.json();
+	return readWorld(data);
+}
+
+async function loadChunkBounds(directory: string) {
+	const response = await fetchAsset(directory + "chunk.json");
+	const data: unknown = await response.json();
 	if (
 		typeof data !== "object" ||
 		data === null ||
-		!("version" in data && "metersPerUnit" in data && "grid" in data) ||
-		data.version !== 1 ||
-		typeof data.metersPerUnit !== "number" ||
-		!Number.isFinite(data.metersPerUnit) ||
-		data.metersPerUnit <= 0
+		!("quantization" in data) ||
+		!("buildings" in data) ||
+		!Array.isArray(data.buildings)
 	) {
-		throw new Error("chunk.json の座標設定が不正です");
-	}
-	const { grid, metersPerUnit } = data;
-	if (
-		typeof grid !== "object" ||
-		grid === null ||
-		!("minEast" in grid && "maxNorth" in grid && "width" in grid && "height" in grid && "cellMeters" in grid) ||
-		grid.cellMeters !== 1 ||
-		typeof grid.minEast !== "number" ||
-		!Number.isFinite(grid.minEast) ||
-		typeof grid.maxNorth !== "number" ||
-		!Number.isFinite(grid.maxNorth) ||
-		typeof grid.width !== "number" ||
-		!Number.isInteger(grid.width) ||
-		grid.width <= 0 ||
-		typeof grid.height !== "number" ||
-		!Number.isInteger(grid.height) ||
-		grid.height <= 0
-	) {
-		throw new Error("chunk.json の地面の格子が不正です");
-	}
-	const { minEast, maxNorth, width, height } = grid;
-	if (!("buildings" in data) || !Array.isArray(data.buildings) || data.buildings.length === 0) {
 		throw new Error("chunk.json の建物一覧が不正です");
 	}
-	const bounds = data.buildings.map(readBounds);
-	// The loaded image supplies the atlas dimensions. Building display only needs the bounds.
-	return { grid: { minEast, maxNorth, width, height }, metersPerUnit, bounds };
+	return {
+		quantization: readBounds(data.quantization),
+		bounds: data.buildings.map((entry: unknown) =>
+			readBounds(typeof entry === "object" && entry !== null && "bounds" in entry ? entry.bounds : undefined),
+		),
+	};
 }
 
-function texture(image: HTMLImageElement, mipmaps: boolean): Texture {
+function texture(image: HTMLImageElement | HTMLCanvasElement, mipmaps: boolean): Texture {
 	const map = new Texture(image);
 	map.colorSpace = SRGBColorSpace;
 	// Both source textures use UVs measured from the top left.
@@ -189,73 +163,214 @@ function texture(image: HTMLImageElement, mipmaps: boolean): Texture {
 	return map;
 }
 
-function buildingGeometry(bytes: ArrayBuffer, buildingCount: number): BufferGeometry {
-	const vertices = readBuildings(new Uint8Array(bytes));
-	if (vertices.length === 0 || vertices.length % 3 !== 0) throw new Error("buildings.bin の三角形が不正です");
+function halfAtlas(atlas: HTMLImageElement): HTMLCanvasElement {
+	const canvas = document.createElement("canvas");
+	canvas.width = Math.max(1, Math.floor(atlas.width / 2));
+	canvas.height = Math.max(1, Math.floor(atlas.height / 2));
+	const context = canvas.getContext("2d");
+	if (!context) throw new Error("アトラスを縮小できません");
+	context.imageSmoothingQuality = "high";
+	context.drawImage(atlas, 0, 0, canvas.width, canvas.height);
+	return canvas;
+}
+
+function buildingGeometry(
+	bytes: ArrayBuffer,
+	quantization: BuildingInfo["bounds"],
+	buildingCount: number,
+): BufferGeometry {
+	const { positions, normals, uvs, ids } = readBuildings(new Uint8Array(bytes), quantization);
+	if (ids.length % 3 !== 0) throw new Error("buildings.bin の三角形が不正です");
+	if (ids.some((id) => id >= buildingCount)) throw new Error("buildings.bin の建物番号が不正です");
 	const geometry = new BufferGeometry();
-	const positions = new Float32BufferAttribute(vertices.length * 3, 3);
-	const normals = new Float32BufferAttribute(vertices.length * 3, 3);
-	const uvs = new Float32BufferAttribute(vertices.length * 2, 2);
-	const ids = new Uint32BufferAttribute(vertices.length, 1);
-	for (const [index, vertex] of vertices.entries()) {
-		if (vertex.building >= buildingCount) throw new Error("buildings.bin の建物番号が不正です");
-		positions.setXYZ(index, ...vertex.position);
-		normals.setXYZ(index, ...vertex.normal);
-		uvs.setXY(index, ...vertex.uv);
-		ids.setX(index, vertex.building);
-	}
-	geometry.setAttribute("position", positions);
-	geometry.setAttribute("normal", normals);
-	geometry.setAttribute("uv", uvs);
-	geometry.setAttribute("buildingId", ids);
+	geometry.setAttribute("position", new BufferAttribute(positions, 3));
+	geometry.setAttribute("normal", new BufferAttribute(normals, 3, true));
+	geometry.setAttribute("uv", new BufferAttribute(uvs, 2, true));
+	const buildingIds = new BufferAttribute(ids, 1);
+	buildingIds.gpuType = IntType;
+	geometry.setAttribute("buildingId", buildingIds);
+	geometry.computeBoundingSphere();
 	return geometry;
 }
 
-function groundGeometry(map: WalkGrid): PlaneGeometry {
-	const { grid, metersPerUnit } = map;
-	const width = grid.width / metersPerUnit;
-	const depth = grid.height / metersPerUnit;
-	const geometry = new PlaneGeometry(width, depth, Math.ceil(grid.width / 2), Math.ceil(grid.height / 2));
+function groundGeometry(map: WalkGrid, { minEast, maxNorth, size }: ChunkLocation): PlaneGeometry {
+	const { metersPerUnit } = map;
+	const side = size / metersPerUnit;
+	const step = 2 / metersPerUnit;
+	const geometry = new PlaneGeometry(side, side, size / 2, size / 2);
 	geometry.rotateX(-Math.PI / 2);
-	geometry.translate(grid.minEast / metersPerUnit + width / 2, 0, -grid.maxNorth / metersPerUnit + depth / 2);
+	geometry.translate(minEast / metersPerUnit + side / 2, 0, -maxNorth / metersPerUnit + side / 2);
 	const position = geometry.getAttribute("position");
+	const normal = geometry.getAttribute("normal");
 	const uv = geometry.getAttribute("uv");
+	const slope = new Vector3();
 	for (let i = 0; i < position.count; i++) {
-		position.setY(i, groundHeight(map, { x: position.getX(i), z: position.getZ(i) }));
+		const x = position.getX(i);
+		const z = position.getZ(i);
+		position.setY(i, groundHeight(map, { x, z }));
+		// Sample both sides of each seam on the same world grid for consistent lighting.
+		slope
+			.set(
+				groundHeight(map, { x: x - step, z }) - groundHeight(map, { x: x + step, z }),
+				step * 2,
+				groundHeight(map, { x, z: z - step }) - groundHeight(map, { x, z: z + step }),
+			)
+			.normalize();
+		normal.setXYZ(i, slope.x, slope.y, slope.z);
 		uv.setY(i, 1 - uv.getY(i));
 	}
-	geometry.computeVertexNormals();
+	geometry.computeBoundingSphere();
 	return geometry;
+}
+
+async function loadChunk(
+	directory: string,
+	location: ChunkLocation,
+	map: WalkGrid,
+	body: { width: number; height: number },
+	isLow: () => boolean,
+) {
+	const assets = [
+		loadChunkBounds(directory),
+		fetchAsset(directory + "buildings.bin").then((response) => response.arrayBuffer()),
+		loadImage(directory + "atlas.png"),
+		loadImage(directory + "ground.png"),
+	] as const;
+	const [metadata, bytes, atlas, groundImage] = await Promise.all(assets).catch(async (error: unknown) => {
+		await Promise.allSettled(assets);
+		throw error;
+	});
+	let low = isLow();
+	const atlasMap = low ? texture(halfAtlas(atlas), true) : texture(atlas, true);
+	const { bounds, quantization } = metadata;
+	const geometry = buildingGeometry(bytes, quantization, bounds.length);
+	const walls = new MeshLambertMaterial({ map: atlasMap, side: DoubleSide });
+	const occlusion = buildingOcclusion(walls, bounds, body, quantization.max[1]);
+	const buildings = new Mesh(geometry, walls);
+	buildings.castShadow = true;
+	buildings.receiveShadow = true;
+	const groundMap = texture(groundImage, false);
+	const groundMaterial = new MeshLambertMaterial({ map: groundMap });
+	const updateContactShadow = contactShadow(groundMaterial);
+	const ground = new Mesh(groundGeometry(map, location), groundMaterial);
+	ground.receiveShadow = true;
+	return {
+		buildings,
+		ground,
+		updateOcclusion: occlusion.update,
+		updateContactShadow,
+		setLow(next: boolean) {
+			if (low === next) return;
+			// Delete the old allocation before uploading the replacement at a different size.
+			atlasMap.dispose();
+			atlasMap.image = next ? halfAtlas(atlas) : atlas;
+			atlasMap.needsUpdate = true;
+			low = next;
+		},
+		dispose() {
+			buildings.geometry.dispose();
+			ground.geometry.dispose();
+			atlasMap.dispose();
+			groundMap.dispose();
+			occlusion.dispose();
+			walls.dispose();
+			groundMaterial.dispose();
+		},
+	};
 }
 
 export async function loadScene(directory: ChunkDirectory) {
-	const manifest = await loadManifest(directory);
-	if (!manifest) return null;
-	const [buildingBytes, groundBytes, atlas, groundImage, knight] = await Promise.all([
-		fetchAsset(directory + "buildings.bin").then((response) => response.arrayBuffer()),
-		fetchAsset(directory + "ground.bin").then((response) => response.arrayBuffer()),
-		loadImage(directory + "atlas.png"),
-		loadImage(directory + "ground.png"),
+	const world = await loadWorld(directory);
+	if (!world) return null;
+	const [groundBytes, knight] = await Promise.all([
+		fetchAsset(directory + world.ground).then((response) => response.arrayBuffer()),
 		loadImage(knightUrl),
 	]);
-	const { bounds, grid, metersPerUnit } = manifest;
+	const { grid, metersPerUnit } = world;
 	const walkMap = { grid, metersPerUnit, ground: readGround(new Uint8Array(groundBytes), grid) };
+	const body = { width: knight.width / (4 * KIT_PIXELS_PER_UNIT), height: knight.height / (4 * KIT_PIXELS_PER_UNIT) };
 	const scene = new Scene();
 	// The background and fog share an sRGB horizon. Three converts both to linear for the post buffer.
 	scene.background = skyTexture();
 	const fog = new Fog(HORIZON);
 	scene.fog = fog;
-	const body = { width: knight.width / (4 * KIT_PIXELS_PER_UNIT), height: knight.height / (4 * KIT_PIXELS_PER_UNIT) };
-	const walls = new MeshLambertMaterial({ map: texture(atlas, true), side: DoubleSide });
-	const updateOcclusion = buildingOcclusion(walls, bounds, body);
-	const buildings = new Mesh(buildingGeometry(buildingBytes, bounds.length), walls);
-	buildings.castShadow = true;
-	buildings.receiveShadow = true;
-	const groundMaterial = new MeshLambertMaterial({ map: texture(groundImage, false) });
-	const updateContactShadow = contactShadow(groundMaterial);
-	const ground = new Mesh(groundGeometry(walkMap), groundMaterial);
-	ground.receiveShadow = true;
 	const hero = new Actor(knight);
+	const chunks = new Map<string, Awaited<ReturnType<typeof loadChunk>>>();
+	const pending = new Map<string, Promise<void>>();
+	const failed = new Set<string>();
+	const worldChunks = world.chunks;
+	let desired: ReturnType<typeof chunkSelection> = { load: [], unload: new Set() };
+	let low = false;
+
+	async function startChunk(location: ChunkLocation): Promise<void> {
+		const { id, dir } = location;
+		try {
+			const chunk = await loadChunk(`${directory}${dir}/`, location, walkMap, body, () => low);
+			if (desired.unload.has(id)) {
+				chunk.dispose();
+				return;
+			}
+			chunk.setLow(low);
+			scene.add(chunk.ground, chunk.buildings);
+			chunks.set(id, chunk);
+		} catch (error) {
+			failed.add(id);
+			console.warn(`区画 ${id} を読み込めませんでした`, error);
+		} finally {
+			pending.delete(id);
+			pumpChunks();
+		}
+	}
+
+	function pumpChunks(): void {
+		for (const location of desired.load) {
+			if (pending.size >= MAX_CHUNK_LOADS) break;
+			const { id } = location;
+			if (chunks.has(id) || pending.has(id) || failed.has(id)) continue;
+			pending.set(id, startChunk(location));
+		}
+	}
+
+	async function waitForChunks(): Promise<void> {
+		if (pending.size === 0) return;
+		await Promise.all(pending.values());
+		return waitForChunks();
+	}
+
+	function setChunkQuality(quality: Quality): void {
+		const next = quality === "low";
+		if (low === next) return;
+		low = next;
+		for (const chunk of chunks.values()) chunk.setLow(low);
+	}
+
+	function updateChunks(
+		player: Point,
+		quality: Quality,
+		distance: number,
+		fogEnd?: number,
+		benchRoute?: readonly Point[],
+	): void {
+		desired = chunkSelection(worldChunks, metersPerUnit, player, quality, distance, fogEnd);
+		// Preload the benchmark route before timing its first frame.
+		if (benchRoute) {
+			const route = benchRoute.flatMap(
+				(position) => chunkSelection(worldChunks, metersPerUnit, position, quality, distance, fogEnd).load,
+			);
+			desired = { load: [...new Set([...desired.load, ...route])], unload: new Set() };
+		}
+		for (const [id, chunk] of chunks) {
+			if (!desired.unload.has(id)) continue;
+			scene.remove(chunk.ground, chunk.buildings);
+			chunk.dispose();
+			chunks.delete(id);
+		}
+		setChunkQuality(quality);
+		pumpChunks();
+	}
+	const updateOcclusion = (...args: Parameters<ReturnType<typeof buildingOcclusion>["update"]>) => {
+		for (const chunk of chunks.values()) chunk.updateOcclusion(...args);
+	};
 
 	const sky = new HemisphereLight(HEMISPHERE.sky, HEMISPHERE.ground, HEMISPHERE.intensity);
 	const sun = new DirectionalLight(SUN.color, SUN.intensity);
@@ -265,16 +380,32 @@ export async function loadScene(directory: ChunkDirectory) {
 	sun.shadow.camera.updateProjectionMatrix();
 	sun.shadow.bias = -0.00025;
 	sun.shadow.normalBias = 0.05;
-	scene.add(ground, buildings, hero.object, sky, sun, sun.target);
+	scene.add(hero.object, sky, sun, sun.target);
 
 	const updateAtmosphere = (distance: number, x: number, y: number, z: number, shadows: boolean) => {
 		fog.near = distance * FOG_NEAR_FACTOR;
 		fog.far = distance * FOG_FAR_FACTOR;
-		updateContactShadow(x, z, !shadows);
+		for (const chunk of chunks.values()) chunk.updateContactShadow(x, z, !shadows);
 		if (shadows) {
 			sun.target.position.set(x, y, z);
 			sun.position.copy(sun.target.position).add(SUN.offset);
 		}
 	};
-	return { scene, hero, bodyHeight: body.height, sun, sky, walkMap, updateOcclusion, updateAtmosphere };
+	return {
+		scene,
+		hero,
+		bodyHeight: body.height,
+		sun,
+		sky,
+		walkMap,
+		updateOcclusion,
+		updateAtmosphere,
+		updateChunks,
+		setChunkQuality,
+		get chunkCount() {
+			return chunks.size;
+		},
+		totalChunks: worldChunks.length,
+		waitForChunks,
+	};
 }

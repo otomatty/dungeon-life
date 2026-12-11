@@ -1,47 +1,55 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import {
 	BUILDINGS_LAYOUT,
-	GROUND_LAYOUT,
+	chunkLocations,
+	extendSkirt,
+	vertexBounds,
 	writeBuildings,
 	writeGround,
 } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
-import type { BuildingInfo, BuildingVertex, Chunk } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
+import type {
+	BuildingInfo,
+	BuildingVertex,
+	Chunk,
+	ChunkLocation,
+	World,
+} from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import { METERS_PER_UNIT, enuFrame, enuToGame } from "../../prototypes/shibuya/src/shared/geo.ts";
-import type { Triangle, Vec3 } from "../../prototypes/shibuya/src/shared/geo.ts";
-import { buildGround, sampleTriangle } from "../../prototypes/shibuya/src/shared/grid.ts";
-import type { RoadTriangle } from "../../prototypes/shibuya/src/shared/grid.ts";
+import type { Geodetic, Vec3 } from "../../prototypes/shibuya/src/shared/geo.ts";
+import {
+	buildGround,
+	footprintMinHeight,
+	markCliffs,
+	median,
+	sampleTriangle,
+} from "../../prototypes/shibuya/src/shared/grid.ts";
+import type { Ground, RoadTriangle } from "../../prototypes/shibuya/src/shared/grid.ts";
 import { AtlasOverflow, packAtlas } from "../../prototypes/shibuya/src/shared/pack.ts";
 import { RASTER_PADDING } from "../../prototypes/shibuya/src/shared/raster.ts";
 import { cross, dot, groupPlanes, normalize, subtract } from "../../prototypes/shibuya/src/shared/planes.ts";
 import { parseRights } from "../../prototypes/shibuya/src/shared/rights.ts";
 import { column, decodedTiles } from "./decode.ts";
 import type { DecodedTriangle } from "./decode.ts";
-import { CENTER, DATASETS, RADIUS, tiles } from "./fetch.ts";
-import { GROUND_PIXELS_PER_METER, groundPng, layoutBuilding, sourceDensity, writeBuildingAtlas } from "./images.ts";
+import { PLAYER_RADIUS, reachableCells } from "../../prototypes/shibuya/src/shared/walk.ts";
+import { CENTER, DATASETS, RADIUS, loadDem, tiles } from "./fetch.ts";
+import { GROUND_PIXELS_PER_METER, groundPng, layoutBuilding, writeBuildingAtlas } from "./images.ts";
 
 const OUT = new URL("../../prototypes/shibuya/public/chunk/", import.meta.url);
 const PUBLIC_OUT = new URL("../../prototypes/shibuya/public/chunk-public/", import.meta.url);
 const RIGHTS = new URL("../../prototypes/shibuya/art/rights.json", import.meta.url);
 const PIXELS_PER_METER = 4;
 const ROOF_PIXELS_PER_METER = 2;
-const PREVIOUS_ATLAS_SIZE = 4096;
 const GRID = { minEast: -RADIUS, maxNorth: RADIUS, width: RADIUS * 2, height: RADIUS * 2 };
+const CHUNKS = chunkLocations(GRID);
+const ELEVATION_CREDIT =
+	"標高: 国土地理院 標高タイル(DEM5A)を加工して使用。https://maps.gsi.go.jp/development/ichiran.html";
 const ROAD_KINDS = new Map<unknown, number>([
 	["車道部", 1],
 	["車道交差部", 2],
 	["歩道部", 3],
 	["島", 4],
 ]);
-
-function median(values: number[]): number {
-	values.sort((a, b) => a - b);
-	const index = Math.floor(values.length / 2);
-	const middle = values[index];
-	if (middle === undefined) throw new Error("Cannot compute median of an empty sample");
-	return values.length % 2 === 0 ? ((values[index - 1] ?? middle) + middle) / 2 : middle;
-}
 
 function nearestRoadHeight(roads: readonly RoadTriangle[]): number {
 	let distance = Infinity;
@@ -74,45 +82,39 @@ function nearestRoadHeight(roads: readonly RoadTriangle[]): number {
 	return up;
 }
 
-function containsCentroid(triangles: readonly DecodedTriangle[]): boolean {
-	let area = 0;
-	let east = 0;
-	let north = 0;
-	for (const {
-		positions: [a, b, c],
-	} of triangles) {
-		const weight = Math.hypot(...cross(subtract(b, a), subtract(c, a)));
-		east += (weight * (a[0] + b[0] + c[0])) / 3;
-		north += (weight * (a[1] + b[1] + c[1])) / 3;
-		area += weight;
-	}
-	return area > 0 && Math.abs(east / area) <= RADIUS && Math.abs(north / area) <= RADIUS;
-}
-
-function bounds(vertices: readonly BuildingVertex[], start: number): BuildingInfo["bounds"] {
-	const min: [number, number, number] = [Infinity, Infinity, Infinity];
-	const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-	for (let i = start; i < vertices.length; i++) {
-		const vertex = vertices[i];
-		if (!vertex) throw new Error("Missing building vertex");
-		for (const axis of [0, 1, 2] as const) {
-			min[axis] = Math.min(min[axis], vertex.position[axis]);
-			max[axis] = Math.max(max[axis], vertex.position[axis]);
+function modelChunk(triangles: readonly DecodedTriangle[]): string | undefined {
+	let minEast = Infinity;
+	let maxEast = -Infinity;
+	let minNorth = Infinity;
+	let maxNorth = -Infinity;
+	for (const { positions } of triangles) {
+		for (const [east, north] of positions) {
+			minEast = Math.min(minEast, east);
+			maxEast = Math.max(maxEast, east);
+			minNorth = Math.min(minNorth, north);
+			maxNorth = Math.max(maxNorth, north);
 		}
 	}
-	return { min, max };
+	const east = (minEast + maxEast) / 2;
+	const north = (minNorth + maxNorth) / 2;
+	return CHUNKS.find(
+		({ minEast: west, maxNorth: top, size }) =>
+			east >= west && east < west + size && north <= top && north > top - size,
+	)?.id;
 }
 
 type BuildingTags = Pick<BuildingInfo, "id" | "kind" | "name" | "usage" | "height" | "storeys">;
 
-async function loadBuildings(origin: Chunk["origin"], dataset: "bldg_lod2" | "frn_lod3", kind: BuildingInfo["kind"]) {
-	const buildings = new Map<string, { tags: BuildingTags; triangles: DecodedTriangle[] }>();
+async function loadBuildings(origin: Geodetic, dataset: "bldg_lod2" | "frn_lod3", kind: BuildingInfo["kind"]) {
+	const buildings = new Map<string, { tags: BuildingTags; triangles: DecodedTriangle[]; chunkId: string }>();
 	for await (const { features, batch, binary } of decodedTiles(tiles(dataset), enuFrame(origin))) {
 		for (const [row, triangles] of features) {
 			const attr = (key: string) => column(batch, binary, key, row);
 			const id = attr("gml_id");
 			if (typeof id !== "string" || id.length === 0) throw new Error("Missing building gml_id");
-			if (buildings.has(id) || !containsCentroid(triangles)) continue;
+			if (buildings.has(id)) continue;
+			const chunkId = modelChunk(triangles);
+			if (chunkId === undefined) continue;
 			const text = (key: string) => {
 				const value = attr(key);
 				return typeof value === "string" ? value : null;
@@ -131,6 +133,7 @@ async function loadBuildings(origin: Chunk["origin"], dataset: "bldg_lod2" | "fr
 					storeys: positive("bldg:storeysAboveGround"),
 				},
 				triangles,
+				chunkId,
 			});
 		}
 	}
@@ -147,6 +150,8 @@ function attribution(): string {
 - [都市設備モデル（渋谷区）LOD3 3D Tiles](${DATASETS.frn_lod3}tileset.json)
 
 元データは PLATEAU のデータ目録([https://api.plateauview.mlit.go.jp/datacatalog/plateau-datasets](https://api.plateauview.mlit.go.jp/datacatalog/plateau-datasets))の \`13113_bldg_lod2\`、\`13113_tran_lod3\`、\`13113_frn_lod3\` です。ライセンスと利用条件は [PLATEAU の案内](https://www.mlit.go.jp/plateau/start-guide/)と各データの配布ページに従います。
+
+${ELEVATION_CREDIT}
 `;
 }
 
@@ -178,8 +183,15 @@ function chunkJson(chunk: Chunk): string {
 	);
 }
 
-function gpuSize(width: number, height: number): string {
-	return `${width} × ${height}, ${(width * height * 4) / 1024 ** 2} MiB GPU (RGBA8)`;
+type Model = {
+	tags: BuildingTags;
+	planes: ReturnType<typeof groupPlanes<DecodedTriangle>>;
+	generic: boolean;
+	groundMinMeters: number;
+};
+
+function reachable(cells: Uint8Array): number {
+	return cells.reduce((sum, cell) => sum + cell, 0);
 }
 
 async function build(density: number, roofDensity: number, publicBuild: boolean): Promise<void> {
@@ -196,19 +208,116 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 	const origin = { ...CENTER, height: nearestRoadHeight(roads) };
 	const buildings = await loadBuildings(origin, "bldg_lod2", "building");
 	const furniture = await loadBuildings(origin, "frn_lod3", "furniture");
-	const grouped = [...buildings.values(), ...furniture.values()].map(({ tags, triangles }) => {
-		const status = rights.get(tags.id)?.status ?? "unreviewed";
-		if (tags.kind === "building") rightsCounts[status]++;
-		// Keep untextured furniture out of the textured palette so its fallback color stays exact.
-		const planes =
-			tags.kind === "building"
-				? groupPlanes(triangles)
-				: [
-						...groupPlanes(triangles.filter(({ texture }) => texture !== null)),
-						...groupPlanes(triangles.filter(({ texture }) => texture === null)),
-					];
-		return { tags, planes, generic: publicBuild && status === "unreviewed" };
-	});
+	const models = [...buildings.values(), ...furniture.values()];
+	const collision = [...buildings.values()].flatMap(({ triangles }) => triangles.map(({ positions }) => positions));
+	const shift = ([east, north, up]: Vec3): Vec3 => [east, north, up - origin.height];
+	const { ground, terrain, roadHeights } = buildGround(
+		GRID,
+		roads.map(({ positions: [a, b, c], kind }) => ({ positions: [shift(a), shift(b), shift(c)], kind })),
+		collision,
+		await loadDem(GRID),
+	);
+	const walkMap = { grid: GRID, ground, metersPerUnit: METERS_PER_UNIT };
+	const start = { x: 0, z: 0 };
+	const before = reachableCells(walkMap, start, PLAYER_RADIUS);
+	const cliffs = markCliffs(GRID, ground, roadHeights);
+	const after = reachableCells(walkMap, start, PLAYER_RADIUS);
+	const roadCount = (cells: Uint8Array) =>
+		cells.reduce((sum, cell, index) => sum + (Number.isFinite(roadHeights[index]) ? cell : 0), 0);
+	const roadsBefore = roadCount(before);
+	const roadsAfter = roadCount(after);
+	console.log(
+		`Cliffs: ${cliffs} cells. Reachable from origin: ${reachable(before)} → ${reachable(after)} cells, ${roadsBefore} → ${roadsAfter} road cells`,
+	);
+	if (roadsAfter < roadsBefore * 0.95 || reachable(after) < reachable(before) * 0.95) {
+		for (const { id, minEast, maxNorth, size } of CHUNKS) {
+			let lost = 0;
+			let roadsLost = 0;
+			for (let row = GRID.maxNorth - maxNorth; row < GRID.maxNorth - maxNorth + size; row++) {
+				for (let col = minEast - GRID.minEast; col < minEast - GRID.minEast + size; col++) {
+					const index = row * GRID.width + col;
+					if (before[index] === 0 || after[index] !== 0) continue;
+					lost++;
+					if (Number.isFinite(roadHeights[index])) roadsLost++;
+				}
+			}
+			if (lost > 0) console.log(`${id}: lost ${lost} reachable cells (${roadsLost} road)`);
+		}
+	}
+	const out = publicBuild ? PUBLIC_OUT : OUT;
+	const chunks = await Promise.all(
+		CHUNKS.map((location) => {
+			const grouped = models
+				.filter(({ chunkId }) => chunkId === location.id)
+				.map(({ tags, triangles }) => {
+					const status = rights.get(tags.id)?.status ?? "unreviewed";
+					if (tags.kind === "building") rightsCounts[status]++;
+					// Keep untextured furniture out of the textured palette so its fallback color stays exact.
+					const planes =
+						tags.kind === "building"
+							? groupPlanes(triangles)
+							: [
+									...groupPlanes(triangles.filter(({ texture }) => texture !== null)),
+									...groupPlanes(triangles.filter(({ texture }) => texture === null)),
+								];
+					const groundMinMeters =
+						tags.kind === "building"
+							? footprintMinHeight(
+									GRID,
+									ground.heights,
+									triangles.map(({ positions }) => positions),
+								)
+							: Infinity;
+					return { tags, planes, groundMinMeters, generic: publicBuild && status === "unreviewed" };
+				});
+			return buildChunk(location, grouped, ground, new URL(location.dir + "/", out), density, roofDensity, publicBuild);
+		}),
+	);
+	const lowered = chunks.flat();
+	const world: World = {
+		version: 3,
+		center: origin,
+		metersPerUnit: METERS_PER_UNIT,
+		grid: { ...GRID, cellMeters: 1, pixelsPerMeter: GROUND_PIXELS_PER_METER },
+		ground: "ground.bin",
+		terrain,
+		chunks: CHUNKS,
+		attribution: `国土交通省 Project PLATEAU「3D 都市モデル（東京都渋谷区）2025 年度」を加工して作成。
+${ELEVATION_CREDIT}`,
+	};
+	console.log(
+		`Building rights: ${rightsCounts.reviewed} reviewed, ${rightsCounts.licensed} licensed, ${rightsCounts.unreviewed} unreviewed`,
+	);
+	console.log(
+		`Terrain: ${terrain.minHeight.toFixed(3)} to ${terrain.maxHeight.toFixed(3)} m, offset ${terrain.offset.toFixed(3)} m, ${terrain.elevatedCells} cells with rejected road heights`,
+	);
+	console.log(
+		`Building skirts: ${lowered.length} extended, median ${(lowered.length > 0 ? median(lowered) : 0).toFixed(3)} m, max ${Math.max(0, ...lowered).toFixed(3)} m`,
+	);
+	await Promise.all([
+		writeFile(new URL("world.json", out), JSON.stringify(world, null, "\t") + "\n"),
+		writeFile(new URL(world.ground, out), writeGround(ground)),
+		writeFile(new URL("ATTRIBUTION.md", out), attribution()),
+		...["chunk.json", "buildings.bin", "atlas.png", "ground.png"].map(async (name) => {
+			try {
+				await unlink(new URL(name, out));
+			} catch (error) {
+				if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+			}
+		}),
+	]);
+}
+
+async function buildChunk(
+	location: ChunkLocation,
+	grouped: readonly Model[],
+	ground: Ground,
+	out: URL,
+	density: number,
+	roofDensity: number,
+	publicBuild: boolean,
+): Promise<number[]> {
+	if (grouped.length > 65535) throw new Error(`Too many models in ${location.id}`);
 	const {
 		sourceLayouts,
 		layouts,
@@ -217,22 +326,20 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 		height: atlasHeight,
 	} = atlasLayout(grouped, density, roofDensity);
 	const atlasSize = { width: atlasWidth, height: atlasHeight };
-	const sheets = grouped.map(({ tags, planes, generic }, index) => {
+	const sheets = grouped.map(({ tags, planes, generic, groundMinMeters }, index) => {
 		const layout = layouts[index];
 		const sourceLayout = sourceLayouts[index];
 		const rect = placements[index];
 		if (!layout || !sourceLayout || !rect) throw new Error(`Missing atlas placement for ${tags.id}`);
-		return { tags, id: tags.id, kind: tags.kind, planes, layout, sourceLayout, rect, generic };
+		return { tags, id: tags.id, kind: tags.kind, planes, layout, sourceLayout, rect, generic, groundMinMeters };
 	});
 	const vertices: BuildingVertex[] = [];
 	const infos: BuildingInfo[] = [];
-	const collision: Triangle[] = [];
-	const densities = [];
+	const lowered: number[] = [];
 	const errors = [];
 	const extentErrors = [];
 	const triangleCounts = { building: 0, furniture: 0 };
-	let longest = 0;
-	for (const { tags, planes: buildingPlanes, layout, rect } of sheets) {
+	for (const { tags, planes: buildingPlanes, layout, rect, groundMinMeters } of sheets) {
 		if (buildingPlanes.length === 0) throw new Error(`Building has no faces: ${tags.id}`);
 		const firstVertex = vertices.length;
 		let roofArea = 0;
@@ -240,13 +347,8 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 		for (const [index, plane] of buildingPlanes.entries()) {
 			const face = layout.faces[index];
 			if (!face) throw new Error("Missing atlas face placement");
-			if (tags.kind === "building" && plane.v[2] === 1) {
-				const wallDensity = sourceDensity(plane);
-				if (wallDensity !== null) densities.push(wallDensity);
-			}
 			triangleCounts[tags.kind] += plane.triangles.length;
 			for (const { positions, normals } of plane.triangles) {
-				if (tags.kind === "building") collision.push(positions);
 				const [a, b, c] = positions;
 				const projectedArea = cross(subtract(b, a), subtract(c, a))[2] / 2;
 				if (projectedArea > 0) {
@@ -257,7 +359,6 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 					const point = positions[i];
 					const u = (dot(point, plane.u) - plane.minU) / (plane.maxU - plane.minU || 1);
 					const v = (plane.maxV - dot(point, plane.v)) / (plane.maxV - plane.minV || 1);
-					longest = Math.max(longest, Math.hypot(...point));
 					const [x, y, z] = enuToGame(point);
 					vertices.push({
 						position: [Math.fround(x), Math.fround(y), Math.fround(z)],
@@ -271,7 +372,7 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 				}
 			}
 		}
-		const box = bounds(vertices, firstVertex);
+		const box = vertexBounds(vertices, firstVertex);
 		if (tags.height !== null) {
 			const base = box.min[1] * METERS_PER_UNIT;
 			// Compare the reported height with the mean level of the upward-facing surfaces.
@@ -280,85 +381,42 @@ async function build(density: number, roofDensity: number, publicBuild: boolean)
 			errors.push(Math.abs(roof - base - tags.height));
 			extentErrors.push(Math.abs(box.max[1] * METERS_PER_UNIT - base - tags.height));
 		}
-		infos.push({ ...tags, firstVertex, vertexCount: vertices.length - firstVertex, bounds: box });
+		const extension = extendSkirt(vertices, firstVertex, box.min[1], groundMinMeters, METERS_PER_UNIT);
+		if (extension > 0) lowered.push(extension);
+		infos.push({
+			...tags,
+			firstVertex,
+			vertexCount: vertices.length - firstVertex,
+			bounds: vertexBounds(vertices, firstVertex),
+		});
 	}
-	const error = median(errors);
-	console.log(`Mean roof height error median: ${error.toFixed(3)} m (${errors.length}/${buildings.size} buildings)`);
-	console.log(`Full vertical extent error median: ${median(extentErrors).toFixed(3)} m`);
-	console.log(`Farthest model vertex (3D): ${longest.toFixed(3)} m`);
-	if (error > 2 || longest > 400) throw new Error("Shibuya geometry failed acceptance limits");
-	const shift = ([east, north, up]: Vec3): Vec3 => [east, north, up - origin.height];
-	const ground = buildGround(
-		GRID,
-		roads.map(({ positions: [a, b, c], kind }) => ({
-			positions: [shift(a), shift(b), shift(c)],
-			kind,
-		})),
-		collision,
-	);
+	if (errors.length > 0) {
+		const error = median(errors);
+		console.log(
+			`${location.id} roof height error median: ${error.toFixed(3)} m, full extent error median: ${median(extentErrors).toFixed(3)} m`,
+		);
+		if (error > 2) throw new Error(`Shibuya geometry failed acceptance limits in ${location.id}`);
+	}
+	const quantization = vertexBounds(vertices);
 	const chunk: Chunk = {
-		version: 1,
-		...(publicBuild ? { public: true } : {}),
-		origin,
-		metersPerUnit: METERS_PER_UNIT,
-		pixelsPerMeter: density,
-		boundsMeters: { minEast: -RADIUS, maxEast: RADIUS, minNorth: -RADIUS, maxNorth: RADIUS },
-		grid: { ...GRID, cellMeters: 1, pixelsPerMeter: GROUND_PIXELS_PER_METER },
+		quantization,
 		atlas: { file: "atlas.png", ...atlasSize },
 		buildings: infos,
-		binaries: { buildings: BUILDINGS_LAYOUT, ground: GROUND_LAYOUT },
+		binaries: { buildings: BUILDINGS_LAYOUT },
 	};
-	const used = placements.reduce((sum, { width, height }) => sum + width * height, 0);
-	const faceCount = layouts.reduce((sum, { faces }) => sum + faces.length, 0);
-	const faceArea = layouts.reduce(
-		(sum, { faces }) => sum + faces.reduce((area, { width, height }) => area + width * height, 0),
-		0,
-	);
 	console.log(
-		`${buildings.size} buildings (${triangleCounts.building} triangles), ${furniture.size} furniture (${triangleCounts.furniture} triangles), ${vertices.length / 3} model triangles, ${roads.length} source road triangles, ${faceCount} faces`,
+		`${location.id}: ${vertices.length / 3} triangles (${triangleCounts.building} building, ${triangleCounts.furniture} furniture), atlas ${atlasWidth} × ${atlasHeight}`,
 	);
-	console.log(
-		`Building rights: ${rightsCounts.reviewed} reviewed, ${rightsCounts.licensed} licensed, ${rightsCounts.unreviewed} unreviewed`,
-	);
-	console.log(`Atlas before: ${gpuSize(PREVIOUS_ATLAS_SIZE, PREVIOUS_ATLAS_SIZE)}`);
-	console.log(
-		`Atlas now: ${gpuSize(atlasWidth, atlasHeight)}, ${((used * 100) / (atlasWidth * atlasHeight)).toFixed(2)}% occupied by sheets, ${((faceArea * 100) / (atlasWidth * atlasHeight)).toFixed(2)}% by face rectangles`,
-	);
-	for (const estimate of [2, 4, 8]) {
-		try {
-			const estimated = estimate === density ? atlasSize : atlasLayout(grouped, estimate, roofDensity);
-			console.log(`Atlas estimate at ${estimate} wall px/m: ${estimated.width} × ${estimated.height}`);
-		} catch (cause) {
-			if (!(cause instanceof AtlasOverflow)) throw cause;
-			console.log(`Atlas estimate at ${estimate} px/m: exceeds 4096 × 4096`);
-		}
-	}
-	console.log(
-		`Source wall density median: ${densities.length === 0 ? "unavailable" : median(densities).toFixed(2) + " px/m"} (${densities.length} faces)`,
-	);
-	const { atlas, buildingBytes } = await writeBuildingAtlas(atlasSize, publicBuild, sheets);
-	const areas = layouts.map(({ width, height }) => width * height);
-	console.log(`Building sheet area: median ${median(areas)} px, maximum ${Math.max(...areas)} px`);
-	if (!publicBuild) {
-		console.log(
-			`Generated building PNG size: median ${median(buildingBytes)} bytes, maximum ${Math.max(...buildingBytes)} bytes`,
-		);
-	}
+	const { atlas } = await writeBuildingAtlas(atlasSize, publicBuild, sheets);
 	const files = {
 		"chunk.json": chunkJson(chunk),
-		"buildings.bin": writeBuildings(vertices),
-		"ground.bin": writeGround(ground),
+		"buildings.bin": writeBuildings(vertices, quantization),
 		"atlas.png": atlas,
-		"ground.png": await groundPng(GRID, ground),
-		"ATTRIBUTION.md": attribution(),
+		"ground.png": await groundPng(GRID, ground, location),
 	};
-	const out = publicBuild ? PUBLIC_OUT : OUT;
-	await mkdir(fileURLToPath(out), { recursive: true });
-	const entries = Object.entries(files);
-	await Promise.all(entries.map(([name, bytes]) => writeFile(new URL(name, out), bytes)));
-	for (const [name, bytes] of entries) {
-		console.log(`${name}: ${typeof bytes === "string" ? Buffer.byteLength(bytes) : bytes.length} bytes`);
-	}
+	await mkdir(out, { recursive: true });
+	await Promise.all(Object.entries(files).map(([name, bytes]) => writeFile(new URL(name, out), bytes)));
+	return lowered;
 }
 
 const { values } = parseArgs({

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { createRandom } from "../../src/client/game/random.ts";
-import type { BuildingInfo } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
+import type { BuildingInfo, ChunkLocation } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import type { Vec3 } from "../../prototypes/shibuya/src/shared/geo.ts";
 import type { GridSpec, Ground } from "../../prototypes/shibuya/src/shared/grid.ts";
 import { packSheet } from "../../prototypes/shibuya/src/shared/pack.ts";
@@ -263,19 +263,21 @@ export async function writeBuildingAtlas(
 	return { atlas: await png(atlas, atlasSize.width, atlasSize.height), buildingBytes };
 }
 
-export function groundPng(grid: GridSpec, ground: Ground) {
+export function groundPng(grid: GridSpec, ground: Ground, chunk: ChunkLocation) {
 	const density = GROUND_PIXELS_PER_METER;
-	const width = grid.width * density;
-	const height = grid.height * density;
+	const width = chunk.size * density;
+	const height = chunk.size * density;
+	const left = chunk.minEast - grid.minEast;
+	const top = grid.maxNorth - chunk.maxNorth;
 	const pixels = new Uint8Array(width * height * 3);
-	const random = createRandom(0);
+	const random = createRandom(top * grid.width + left);
 	const kindAt = (x: number, y: number) =>
 		x < 0 || y < 0 || x >= grid.width || y >= grid.height ? 0 : ground.kinds[y * grid.width + x];
 	const roadAt = (x: number, y: number) => kindAt(x, y) === 1 || kindAt(x, y) === 2;
 	for (let y = 0; y < height; y++) {
 		for (let x = 0; x < width; x++) {
-			const row = Math.floor(y / density);
-			const col = Math.floor(x / density);
+			const row = top + Math.floor(y / density);
+			const col = left + Math.floor(x / density);
 			const kind = kindAt(col, row) ?? 0;
 			const px = x % density;
 			const py = y % density;

@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vite-plus/test";
-import world from "../../prototypes/shibuya/public/chunk-public/chunk.json";
+import world from "../../prototypes/shibuya/public/chunk-public/world.json";
 import groundUrl from "../../prototypes/shibuya/public/chunk-public/ground.bin?url&inline";
-import { readGround } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
+import { gridIndex } from "../../prototypes/shibuya/src/shared/grid.ts";
+import { readGround, readWorld } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import {
 	CATCH_RADIUS,
 	EscapePath,
@@ -18,25 +19,23 @@ import {
 	keyAngle,
 	visibleDistance,
 } from "../../prototypes/shibuya/src/shared/escape/rules.ts";
-import { canStand, PLAYER_RADIUS, type WalkGrid } from "../../prototypes/shibuya/src/shared/walk.ts";
+import { canStand, PLAYER_RADIUS, reachableCells, type WalkGrid } from "../../prototypes/shibuya/src/shared/walk.ts";
 
 const origin = { x: 0, z: 0 };
 
 function shippedWalkGrid(): WalkGrid {
-	const { grid, metersPerUnit } = world;
+	const { grid, metersPerUnit } = readWorld(world);
 	const bytes = Uint8Array.from(atob(groundUrl.slice(groundUrl.indexOf(",") + 1)), (char) => char.codePointAt(0) ?? 0);
 	return { grid, metersPerUnit, ground: readGround(bytes, grid) };
 }
 
-function testGrid(): WalkGrid {
-	const width = 36;
-	const height = 10;
+function testGrid(width = 36, height = 10, metersPerUnit = 1): WalkGrid {
 	const size = width * height;
 	const blocked = new Uint8Array(size);
-	for (let row = 0; row < height - 1; row++) blocked[row * width + 12] = 1;
+	if (width === 36) for (let row = 0; row < height - 1; row++) blocked[row * width + 12] = 2;
 	return {
 		grid: { width, height, minEast: 0, maxNorth: 0 },
-		metersPerUnit: 1,
+		metersPerUnit,
 		ground: { heights: new Float32Array(size), kinds: new Uint8Array(size), blocked },
 	};
 }
@@ -128,11 +127,11 @@ describe("Shibuya escape paths", () => {
 	it("puts every location in the starting component of the shipped public grid", () => {
 		const map = shippedWalkGrid();
 		const places = escapePlaces(map);
-		const path = new EscapePath(map, places.lamps);
-		const field = path.field(places.start, false);
+		const cells = reachableCells(map, places.start, PLAYER_RADIUS);
 		for (const point of Object.values(places).flat()) {
 			expect(canStand(map, point, PLAYER_RADIUS)).toBe(true);
-			expect(field[path.cell(point)], JSON.stringify(point)).toBeGreaterThanOrEqual(0);
+			const index = gridIndex(map.grid, point.x * map.metersPerUnit, -point.z * map.metersPerUnit);
+			expect(cells[index], JSON.stringify(point)).toBe(1);
 		}
 		expect(shadowEnd(places, 160)).toEqual(places.shadowTip);
 		expect(shadowEnd(places, 0)).not.toEqual(places.shadowTip);
@@ -143,15 +142,57 @@ describe("Shibuya escape paths", () => {
 	it("spawns at the farthest standable unseen cell at least 25 units away", () => {
 		const map = testGrid();
 		const path = new EscapePath(map, []);
-		const field = path.field(player);
-		const point = path.point(path.spawn(player, field, hiddenAtFarEdge));
+		path.field(player);
+		const point = path.point(path.spawn(player, hiddenAtFarEdge));
 		expect(point).toEqual({ x: 35.5, z: 9.5 });
 		if (!point) throw new Error("Missing spawn");
 		expect(distanceBetween(player, point)).toBeGreaterThanOrEqual(25);
 		expect(canStand(map, point, PLAYER_RADIUS)).toBe(true);
 		expect(hiddenAtFarEdge(point)).toBe(false);
-		expect(path.spawn(player, field, () => true)).toBe(-1);
-		expect(path.spawn(player, field, (p) => distanceBetween(player, p) >= 25)).toBe(-1);
+		expect(path.spawn(player, () => true)).toBe(-1);
+		expect(path.spawn(player, (p) => distanceBetween(player, p) >= 25)).toBe(-1);
+	});
+
+	it("spawns within 45 units on a 600 m map when there is an eligible cell", () => {
+		const map = testGrid(600, 600, 4);
+		const start = { x: 75.125, z: 75.125 };
+		const path = new EscapePath(map, [{ x: 120.125, z: 75.125 }]);
+		path.field(start);
+		const point = path.point(path.spawn(start, neverWatched));
+		if (!point) throw new Error("Missing spawn");
+		expect(distanceBetween(start, point)).toBeCloseTo(45, 1);
+		expect(distanceBetween(start, point)).toBeLessThanOrEqual(45);
+		expect(inSafety(point, [{ x: 120.125, z: 75.125 }])).toBe(false);
+	});
+
+	it("falls back to the nearest unseen reachable cell when the spawn band is watched", () => {
+		const path = new EscapePath(testGrid(90, 1), []);
+		const playerOnLine = { x: 2.5, z: 0.5 };
+		path.field(playerOnLine);
+		const watched = (point: { x: number }) => point.x - playerOnLine.x <= 45;
+		expect(path.point(path.spawn(playerOnLine, watched))).toEqual({ x: 48.5, z: 0.5 });
+	});
+
+	it("clears stale distances and does not chase from outside the 64-unit search", () => {
+		const path = new EscapePath(testGrid(150, 5), []);
+		const pursuer = new Pursuer(path);
+		pursuer.update(0, 60, "normal", player, neverWatched);
+		const start = pursuer.position;
+		if (!start) throw new Error("Missing spawn");
+		const cell = path.cell(start);
+		const field = path.field(player);
+		expect(field[cell]).toBeGreaterThan(0);
+		const edge = path.cell({ x: 66.5, z: 1.5 });
+		const outside = path.cell({ x: 67.5, z: 1.5 });
+		expect(field[edge]).toBe(64);
+		expect(field[outside]).toBe(-1);
+		expect(path.next(outside, field)).toBe(outside);
+		const farPlayer = { x: 130.5, z: 1.5 };
+		expect(path.field(farPlayer)).toBe(field);
+		expect(field[cell]).toBe(-1);
+		expect(path.next(cell, field)).toBe(cell);
+		pursuer.update(3, 60, "normal", farPlayer, neverWatched);
+		expect(pursuer.position).toEqual(start);
 	});
 
 	it("follows the shortest grid path around a wall", () => {
