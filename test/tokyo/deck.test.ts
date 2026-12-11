@@ -15,7 +15,7 @@ import {
 	writeDeck,
 	type LayerPoint,
 } from "../../prototypes/shibuya/src/shared/deck.ts";
-import { addDeckStairs, pruneDeck, rasterDeck } from "../../prototypes/shibuya/src/shared/deckBuild.ts";
+import { addDeckStairs, deckComponents, pruneDeck, rasterDeck } from "../../prototypes/shibuya/src/shared/deckBuild.ts";
 import { EscapePath, Pursuer } from "../../prototypes/shibuya/src/shared/escape/path.ts";
 import { inSafety } from "../../prototypes/shibuya/src/shared/escape/rules.ts";
 import type { Triangle } from "../../prototypes/shibuya/src/shared/geo.ts";
@@ -77,34 +77,20 @@ it("interpolates deck height with the existing samples and reads the five-byte r
 	expect(() => readDeck(bytes.subarray(1), map.grid)).toThrow("Invalid deck length");
 });
 
-it("keeps the highest upward tread, catches submeter treads, and avoids dilating into blocked cells", () => {
-	const { grid: spec, ground } = grid(6, 5);
-	ground.blocked[8] = 1;
-	const tread: Triangle = [
-		[2.1, -2.1, 2],
-		[2.4, -2.1, 2],
-		[2.1, -2.02, 2],
-	];
-	const lower: Triangle = [
-		[2.1, -2.1, 1],
-		[2.4, -2.1, 1],
-		[2.1, -2.02, 1],
-	];
-	const underside: Triangle = [
-		[2.1, -2.1, 4],
-		[2.1, -2.02, 4],
-		[2.4, -2.1, 4],
-	];
-	const buried: Triangle = [
-		[5.1, -2.1, -0.8],
-		[5.4, -2.1, -0.8],
-		[5.1, -2.02, -0.8],
-	];
-	const deck = rasterDeck(spec, ground, [[lower, tread, underside, buried]]);
-	expect(deck.heights[14]).toBe(2);
-	expect(deck.heights[20]).toBe(2);
-	expect(deck.heights[8]).toBeNaN();
-	expect(deck.heights[17]).toBeNaN();
+it("keeps the highest upward sample, discards buried or sparse faces, and avoids expanding into blocked cells", () => {
+	const { grid: spec, ground } = grid(8, 5);
+	ground.blocked[10] = 1;
+	const tread = deckSurface(2, 2.49, -2, -2.75, 2, 2);
+	const lower = deckSurface(2, 2.49, -2, -2.75, 1, 1);
+	const underside = deckSurface(2, 2.49, -2, -2.75, 4, 4).map(([a, b, c]): Triangle => [a, c, b]);
+	const buried = deckSurface(5, 6, -2, -3, -0.8, -0.8);
+	const sparse = deckSurface(7, 7.3, -2, -3, 8, 8);
+	const deck = rasterDeck(spec, ground, [[...lower, ...tread, ...underside, ...buried, ...sparse]]);
+	expect(deck.heights[18]).toBe(2);
+	expect(deck.heights[26]).toBe(2);
+	expect(deck.heights[10]).toBeNaN();
+	expect(deck.heights[21]).toBeNaN();
+	expect(deck.heights[23]).toBeNaN();
 });
 
 function buildStairs() {
@@ -226,12 +212,73 @@ it("boards the northeast bridge from the reported start and reaches the west bri
 	expect(player.level).toBe(1);
 	for (let i = 0; i < 119; i++) player = walkLayers(map, player, { x: 0, z: 0.025 });
 	expect(player.level).toBe(1);
+	expect(player.z).toBeCloseTo(-55.125);
+	expect(layerHeight(map, player) * metersPerUnit).toBeLessThan(5.5);
+	for (let i = 0; i < 10; i++) player = walkLayers(map, player, { x: 0.025, z: 0 });
+	for (let i = 0; i < 20; i++) player = walkLayers(map, player, { x: 0, z: 0.025 });
+	expect(player.level).toBe(1);
+	expect(player.x).toBeCloseTo(42.375);
+	expect(player.z).toBeCloseTo(-54.625);
 	expect(layerHeight(map, player) * metersPerUnit).toBeGreaterThan(6);
 	const visited = reachableLayers(map, { x: 0, z: 0 });
-	const westApproach: LayerPoint = { x: 0.375, z: 59.375, level: 0 };
+	const westApproach: LayerPoint = { x: 0.375, z: 58.125, level: 0 };
 	expect(visited[cellAt(map, westApproach)]).toBe(1);
 	player = westApproach;
-	for (let i = 0; i < 130; i++) player = walkLayers(map, player, { x: 0, z: -0.025 });
+	for (let i = 0; i < 120; i++) player = walkLayers(map, player, { x: 0.025, z: 0 });
 	expect(player.level).toBe(1);
 	expect(layerHeight(map, player) * metersPerUnit).toBeGreaterThan(9);
+});
+
+function deckSurface(
+	west: number,
+	east: number,
+	north: number,
+	south: number,
+	northY: number,
+	southY: number,
+): Triangle[] {
+	return [
+		[
+			[west, south, southY],
+			[east, south, southY],
+			[west, north, northY],
+		],
+		[
+			[east, north, northY],
+			[west, north, northY],
+			[east, south, southY],
+		],
+	];
+}
+
+it("uses the 7 m floor of a five-meter bridge and omits its narrow 8 m rails", () => {
+	const map = grid(9, 5);
+	const sources = [
+		[
+			...deckSurface(2, 7, 0, -5, 7, 7),
+			...deckSurface(1.85, 2.15, 0, -5, 8, 8),
+			...deckSurface(6.85, 7.15, 0, -5, 8, 8),
+		],
+	];
+	const deck = rasterDeck(map.grid, map.ground, sources);
+	for (let row = 0; row < 5; row++) {
+		expect(deck.heights.slice(row * 9, row * 9 + 9)).toEqual(Float32Array.of(NaN, 7, 7, 7, 7, 7, 7, 7, NaN));
+	}
+	expect(rasterDeck(map.grid, map.ground, sources)).toEqual(deck);
+});
+
+it("keeps the slope of a 1.5 m stairway connected from bottom to top between rails", () => {
+	const map = grid(6, 8);
+	const deck = rasterDeck(map.grid, map.ground, [
+		[
+			...deckSurface(2.25, 3.75, -1, -7, 0, 3),
+			...deckSurface(1.95, 2.25, -1, -7, 1, 4),
+			...deckSurface(3.75, 4.05, -1, -7, 1, 4),
+		],
+	]);
+	const treads = [8, 14, 20, 26, 32, 38];
+	expect(treads.map((cell) => deck.heights[cell])).toEqual([0.1875, 0.6875, 1.1875, 1.6875, 2.1875, 2.6875]);
+	expect(deckComponents(map.grid, deck)).toHaveLength(1);
+	expect(deck.heights[2]).toBe(0.1875);
+	expect(deck.heights[19]).toBe(0.6875);
 });

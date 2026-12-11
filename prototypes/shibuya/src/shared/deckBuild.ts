@@ -7,61 +7,51 @@ export function surfaceUp([a, b, c]: Triangle): number {
 	return normalize(cross(subtract(b, a), subtract(c, a)))[2];
 }
 
-function heightInCell(triangle: Triangle, east: number, north: number): number | undefined {
-	const center = sampleTriangle(triangle, east, north);
-	if (center !== undefined) return center;
-	// Narrow treads can cross a cell without covering its center.
-	let polygon = [...triangle];
-	for (const [axis, boundary, sign] of [
-		[0, east - 0.5, 1],
-		[0, east + 0.5, -1],
-		[1, north - 0.5, 1],
-		[1, north + 0.5, -1],
-	] as const) {
-		const clipped = [];
-		for (const [i, a] of polygon.entries()) {
-			const b = polygon[(i + 1) % polygon.length];
-			if (b === undefined) continue;
-			const first = (a[axis] - boundary) * sign;
-			const second = (b[axis] - boundary) * sign;
-			if (first >= 0) clipped.push(a);
-			if (first < 0 !== second < 0) {
-				const t = first / (first - second);
-				clipped.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] as const);
-			}
+// Sample the center of each quarter-meter square in a cell.
+const SAMPLE_OFFSETS = [-0.375, -0.125, 0.125, 0.375] as const;
+const MIN_SAMPLES = 5;
+type DeckSample = { height: number; owner: number };
+
+function* adjacentCells({ width, height }: GridSpec, col: number, row: number) {
+	for (let z = Math.max(0, row - 1); z <= Math.min(height - 1, row + 1); z++) {
+		for (let x = Math.max(0, col - 1); x <= Math.min(width - 1, col + 1); x++) {
+			yield z * width + x;
 		}
-		if (clipped.length < 3) return undefined;
-		polygon = clipped;
 	}
-	let area = 0;
-	let integral = 0;
-	const first = polygon[0];
-	if (first === undefined) return undefined;
-	for (let i = 1; i + 1 < polygon.length; i++) {
-		const b = polygon[i];
-		const c = polygon[i + 1];
-		if (b === undefined || c === undefined) continue;
-		const weight = cross(subtract(b, first), subtract(c, first))[2];
-		area += weight;
-		integral += (weight * (first[2] + b[2] + c[2])) / 3;
-	}
-	return area > 1e-8 ? integral / area : undefined;
 }
 
 export function rasterDeck(grid: GridSpec, ground: Ground, sources: readonly (readonly Triangle[])[]) {
 	const heights = new Float32Array(grid.width * grid.height).fill(NaN);
 	const owners = new Int32Array(heights.length).fill(-1);
+	const samples = new Map<number, (DeckSample | undefined)[]>();
 	for (const [owner, triangles] of sources.entries()) {
 		for (const triangle of triangles) {
 			if (surfaceUp(triangle) < 0.5) continue;
 			rasterize(grid, triangle, (cell, east, north) => {
-				const y = heightInCell(triangle, east, north);
-				const previous = heights[cell] ?? NaN;
-				if (y === undefined || y < (ground.heights[cell] ?? 0) - ENTRANCE_HEIGHT || y <= previous) return;
-				heights[cell] = y;
-				owners[cell] = owner;
+				const groundLimit = (ground.heights[cell] ?? 0) - ENTRANCE_HEIGHT;
+				const points = samples.get(cell) ?? [];
+				for (const [row, dz] of SAMPLE_OFFSETS.entries()) {
+					for (const [col, dx] of SAMPLE_OFFSETS.entries()) {
+						const height = sampleTriangle(triangle, east + dx, north + dz);
+						const index = row * SAMPLE_OFFSETS.length + col;
+						if (height === undefined || height < groundLimit || height <= (points[index]?.height ?? -Infinity)) {
+							continue;
+						}
+						points[index] = { height, owner };
+					}
+				}
+				if (points.length > 0) samples.set(cell, points);
 			});
 		}
+	}
+	for (const [cell, samplesByPoint] of samples) {
+		const covered = samplesByPoint.filter((sample) => sample !== undefined);
+		if (covered.length < MIN_SAMPLES) continue;
+		covered.sort((a, b) => a.height - b.height);
+		const quartile = covered[Math.floor(covered.length / 4)];
+		if (quartile === undefined) continue;
+		heights[cell] = quartile.height;
+		owners[cell] = quartile.owner;
 	}
 	const original = heights.slice();
 	const originalOwners = owners.slice();
@@ -69,25 +59,17 @@ export function rasterDeck(grid: GridSpec, ground: Ground, sources: readonly (re
 		if (Number.isFinite(height) || ground.blocked[cell] !== 0) continue;
 		const col = cell % grid.width;
 		const row = Math.floor(cell / grid.width);
-		let best = Infinity;
-		let highest = -Infinity;
+		const groundLimit = (ground.heights[cell] ?? 0) - ENTRANCE_HEIGHT;
+		let lowest = Infinity;
 		let source = -1;
-		for (let dz = -1; dz <= 1; dz++) {
-			for (let dx = -1; dx <= 1; dx++) {
-				const x = col + dx;
-				const distance = dx * dx + dz * dz;
-				if (x < 0 || x >= grid.width || distance > best) continue;
-				const near = (row + dz) * grid.width + x;
-				const y = original[near] ?? NaN;
-				if (!Number.isFinite(y) || y < (ground.heights[cell] ?? 0) - ENTRANCE_HEIGHT) continue;
-				if (distance === best && y <= highest) continue;
-				highest = y;
-				source = originalOwners[near] ?? -1;
-				best = distance;
-			}
+		for (const near of adjacentCells(grid, col, row)) {
+			const y = original[near] ?? NaN;
+			if (!Number.isFinite(y) || y < groundLimit || y >= lowest) continue;
+			lowest = y;
+			source = originalOwners[near] ?? -1;
 		}
-		if (Number.isFinite(highest)) {
-			heights[cell] = highest;
+		if (Number.isFinite(lowest)) {
+			heights[cell] = lowest;
 			owners[cell] = source;
 		}
 	}

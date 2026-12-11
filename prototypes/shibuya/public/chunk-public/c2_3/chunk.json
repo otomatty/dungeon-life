@@ -227,52 +227,10 @@
 			"height": null,
 			"storeys": null,
 			"firstVertex": 10266,
-			"vertexCount": 216,
+			"vertexCount": 264,
 			"bounds": {
-				"min": [29.25, -0.5408258438110352, 57.875],
-				"max": [30, 0.8193162083625793, 60.125]
-			}
-		},
-		{
-			"id": "stair-6-2",
-			"name": "試作用の階段",
-			"kind": "bridge",
-			"usage": null,
-			"height": null,
-			"storeys": null,
-			"firstVertex": 10482,
-			"vertexCount": 288,
-			"bounds": {
-				"min": [0, 0.6744081377983093, 56.125],
-				"max": [0.75, 2.5280990600585938, 59.125]
-			}
-		},
-		{
-			"id": "stair-7-1",
-			"name": "試作用の階段",
-			"kind": "bridge",
-			"usage": null,
-			"height": null,
-			"storeys": null,
-			"firstVertex": 10770,
-			"vertexCount": 336,
-			"bounds": {
-				"min": [19.5, 0.2877841889858246, 62.625],
-				"max": [20.25, 2.330518960952759, 66.125]
-			}
-		},
-		{
-			"id": "stair-7-2",
-			"name": "試作用の階段",
-			"kind": "bridge",
-			"usage": null,
-			"height": null,
-			"storeys": null,
-			"firstVertex": 11106,
-			"vertexCount": 360,
-			"bounds": {
-				"min": [14.125, 0.11546139419078827, 60.75],
-				"max": [17.875, 2.330657720565796, 61.5]
+				"min": [0.625, 0.6071694493293762, 57.75],
+				"max": [3.375, 2.2778160572052, 58.5]
 			}
 		},
 		{
@@ -282,11 +240,11 @@
 			"usage": null,
 			"height": null,
 			"storeys": null,
-			"firstVertex": 11466,
+			"firstVertex": 10530,
 			"vertexCount": 336,
 			"bounds": {
-				"min": [6.25, 0.6841505765914917, 63.875],
-				"max": [7, 2.831087112426758, 67.375]
+				"min": [19.25, 0.29292577505111694, 62.625],
+				"max": [20, 2.33052396774292, 66.125]
 			}
 		},
 		{
@@ -296,11 +254,39 @@
 			"usage": null,
 			"height": null,
 			"storeys": null,
-			"firstVertex": 11802,
+			"firstVertex": 10866,
 			"vertexCount": 360,
 			"bounds": {
-				"min": [7.5, 0.6155474185943604, 63.375],
-				"max": [8.25, 2.83105731010437, 67.125]
+				"min": [14.125, 0.11546139419078827, 60.75],
+				"max": [17.875, 2.330638885498047, 61.5]
+			}
+		},
+		{
+			"id": "stair-9-1",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 11226,
+			"vertexCount": 336,
+			"bounds": {
+				"min": [6.25, 0.6745961904525757, 63.625],
+				"max": [7, 2.831080675125122, 67.125]
+			}
+		},
+		{
+			"id": "stair-9-2",
+			"name": "試作用の階段",
+			"kind": "bridge",
+			"usage": null,
+			"height": null,
+			"storeys": null,
+			"firstVertex": 11562,
+			"vertexCount": 360,
+			"bounds": {
+				"min": [7.25, 0.6272960305213928, 63.375],
+				"max": [8, 2.831061840057373, 67.125]
 			}
 		}
 	],
