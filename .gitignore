@@ -15,3 +15,6 @@ coverage/
 test-results/
 playwright-report/
 .cache/
+
+# 実物の外観を含むため手元だけで作る
+/prototypes/shibuya/public/chunk/

@@ -26,10 +26,10 @@ import knightUrl from "../../../src/client/assets/kit/knight.png";
 import { buildingOcclusion } from "./occlusion.ts";
 import { readBuildings, readGround } from "./shared/chunkFormat.ts";
 import type { BuildingInfo } from "./shared/chunkFormat.ts";
+import type { ChunkDirectory } from "./shared/dataSource.ts";
 import type { Vec3 } from "./shared/geo.ts";
 import { groundHeight, type WalkGrid } from "./shared/walk.ts";
 
-type ChunkDirectory = "/chunk/" | "/chunk-public/";
 const SKY_TOP = "#659cce";
 const HORIZON = "#e4edf2";
 const SKY_ROWS = 64;
@@ -124,8 +124,19 @@ function readBounds(entry: unknown): BuildingInfo["bounds"] {
 }
 
 async function loadManifest(directory: ChunkDirectory) {
-	const response = await fetchAsset(directory + "chunk.json");
-	const data: unknown = await response.json();
+	const url = directory + "chunk.json";
+	const response = await fetch(url);
+	const local = directory === "/chunk/";
+	if (local && response.status === 404) return null;
+	if (!response.ok) throw new Error(`${url} (HTTP ${response.status})`);
+	let data: unknown;
+	try {
+		data = await response.json();
+	} catch (error) {
+		// A static server may serve its HTML entry point for a missing chunk.
+		if (local && error instanceof SyntaxError) return null;
+		throw error;
+	}
 	if (
 		typeof data !== "object" ||
 		data === null ||
@@ -217,8 +228,9 @@ function groundGeometry(map: WalkGrid): PlaneGeometry {
 }
 
 export async function loadScene(directory: ChunkDirectory) {
-	const [manifest, buildingBytes, groundBytes, atlas, groundImage, knight] = await Promise.all([
-		loadManifest(directory),
+	const manifest = await loadManifest(directory);
+	if (!manifest) return null;
+	const [buildingBytes, groundBytes, atlas, groundImage, knight] = await Promise.all([
 		fetchAsset(directory + "buildings.bin").then((response) => response.arrayBuffer()),
 		fetchAsset(directory + "ground.bin").then((response) => response.arrayBuffer()),
 		loadImage(directory + "atlas.png"),

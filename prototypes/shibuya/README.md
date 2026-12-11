@@ -4,16 +4,17 @@
 
 ## データの生成と起動
 
-リポジトリのルートで実行します。変換済みのデータが `prototypes/shibuya/public/chunk/` にそろっている場合は生成を省けます。
+リポジトリにある公開用データでそのまま起動できます。リポジトリのルートで次を実行します。
 
 ```sh
-bun run tokyo:build
 bun run tokyo:dev
 ```
 
 [http://localhost:5180/](http://localhost:5180/) を PC のブラウザで開きます。
 
-[`?data=public`](http://localhost:5180/?data=public) を付けると公開用チャンクを読み込み、画面左上に「データ: 公開用」と表示します。
+既定では `prototypes/shibuya/public/chunk-public/` のデータを使い、画面左上に「データ: 公開用」と表示します。従来の [`?data=public`](http://localhost:5180/?data=public) でも同じデータを使います。
+
+実物の外観で見たいときは、`bun run tokyo:build` で手元専用データを作り、[`?data=full`](http://localhost:5180/?data=full) で開きます。`prototypes/shibuya/public/chunk/` の手元専用データは、配布・コミット・公開を避けてください。
 
 | 操作            | 動作                                  |
 | --------------- | ------------------------------------- |
@@ -44,4 +45,4 @@ bun run tokyo:dev
 
 ## 出典
 
-国土交通省 Project PLATEAU「3D 都市モデル（東京都渋谷区）2025 年度」の建築物モデル（LOD2）と道路モデル（LOD3）を加工して使用しています。[PLATEAU の案内と利用条件](https://www.mlit.go.jp/plateau/start-guide/) · [元データの詳細](public/chunk/ATTRIBUTION.md)
+国土交通省 Project PLATEAU「3D 都市モデル（東京都渋谷区）2025 年度」の建築物モデル（LOD2）と道路モデル・都市設備モデル（LOD3）を加工して使用しています。[PLATEAU の案内と利用条件](https://www.mlit.go.jp/plateau/start-guide/) · [元データの詳細](public/chunk-public/ATTRIBUTION.md)

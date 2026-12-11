@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { describe, expect, it } from "vite-plus/test";
-import world from "../../prototypes/shibuya/public/chunk/chunk.json";
-import groundUrl from "../../prototypes/shibuya/public/chunk/ground.bin?url&inline";
+import world from "../../prototypes/shibuya/public/chunk-public/chunk.json";
+import groundUrl from "../../prototypes/shibuya/public/chunk-public/ground.bin?url&inline";
 import { BENCH_SECONDS, benchPose, benchStats } from "../../prototypes/shibuya/src/shared/bench.ts";
 import { readGround } from "../../prototypes/shibuya/src/shared/chunkFormat.ts";
 import { canStand, nearestWalkable, PLAYER_RADIUS, type WalkGrid } from "../../prototypes/shibuya/src/shared/walk.ts";

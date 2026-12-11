@@ -2,7 +2,7 @@ import type { WebGLRenderer } from "three";
 import { benchStats } from "./shared/bench.ts";
 import type { Point } from "./shared/orbit.ts";
 
-export function createHud(element: HTMLElement, publicData: boolean) {
+export function createHud(element: HTMLElement, dataLabel: string) {
 	const frames: { at: number; ms: number }[] = [];
 	let previous: number | undefined;
 	const { dataset } = document.body;
@@ -32,7 +32,7 @@ export function createHud(element: HTMLElement, publicData: boolean) {
 			`${fps.toFixed(1)} FPS · ${average.toFixed(1)} ms 平均 / ${worst.toFixed(1)} ms 最悪`,
 			`描画 ${calls} 回 / ${triangles.toLocaleString("ja-JP")} 三角形 / テクスチャ ${textures}`,
 			`画質 ${quality} · ${width} × ${height}`,
-			...(publicData ? ["データ: 公開用"] : []),
+			`データ: ${dataLabel}`,
 			`位置 x ${x.toFixed(2)} / z ${z.toFixed(2)}`,
 		].join("\n");
 	};

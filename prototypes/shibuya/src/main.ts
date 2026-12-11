@@ -5,6 +5,7 @@ import { createHud, showBenchResult } from "./hud.ts";
 import { createInput } from "./input.ts";
 import { loadScene } from "./scene.ts";
 import { BENCH_SECONDS, benchPose } from "./shared/bench.ts";
+import { readDataSource } from "./shared/dataSource.ts";
 import { approachYaw, facingColumn, movement } from "./shared/orbit.ts";
 import { adjustQuality, QUALITY, QUALITY_WINDOW_MS, readQuality, type Quality } from "./shared/quality.ts";
 import { groundHeight, nearestWalkable, PLAYER_RADIUS, walk } from "./shared/walk.ts";
@@ -35,7 +36,13 @@ function limitPostVignette({ composer }: PostProcessing): void {
 async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLElement) {
 	const query = new URLSearchParams(location.search);
 	const bench = query.get("bench") === "1";
-	const publicData = query.get("data") === "public";
+	const { directory, label: dataLabel } = readDataSource(query);
+	const loaded = await loadScene(directory);
+	if (!loaded) {
+		status.textContent = "手元専用のデータがありません。`bun run tokyo:build` で作ってください";
+		return;
+	}
+	const { scene, hero, bodyHeight, sun, walkMap, updateOcclusion, updateAtmosphere } = loaded;
 	let yaw = bench ? 0 : ((readNumber(query, "yaw") % 360) * Math.PI) / 180;
 	const input = createInput(
 		canvas,
@@ -46,9 +53,6 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 		!bench,
 	);
 	const { state } = input;
-	const { scene, hero, bodyHeight, sun, walkMap, updateOcclusion, updateAtmosphere } = await loadScene(
-		publicData ? "/chunk-public/" : "/chunk/",
-	);
 	const spawn = bench
 		? benchPose(0).position
 		: nearestWalkable(walkMap, { x: readNumber(query, "x"), z: readNumber(query, "z") }, PLAYER_RADIUS);
@@ -59,7 +63,7 @@ async function start(canvas: HTMLCanvasElement, hud: HTMLElement, status: HTMLEl
 	renderer.info.autoReset = false;
 	const camera = new PerspectiveCamera(22, 1, 0.1, 350);
 	const focus = new Vector3();
-	const updateHud = createHud(hud, publicData);
+	const updateHud = createHud(hud, dataLabel);
 	let post: PostProcessing | undefined;
 	let appliedQuality: Quality | undefined;
 	let qualityMode = state.qualityMode;
