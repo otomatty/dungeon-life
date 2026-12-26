@@ -4,7 +4,7 @@
 作業の前に `README.md` のディレクトリ構成も読んでください。
 
 このゲームは方向を作り直した。コードは以前の試作(町とダンジョン)から作り替えている途中。
-全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [#62](https://github.com/otomatty/dungeon-life/issues/62) にある。
+全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [docs/lore.md](docs/lore.md)([#62](https://github.com/otomatty/dungeon-life/issues/62))、土地と村の設計は [docs/world.md](docs/world.md)([#24](https://github.com/otomatty/dungeon-life/issues/24))にある。
 
 ## 使う道具
 
@@ -119,6 +119,7 @@ CI は `bun run test:coverage` を使う。
 - **迷宮の押下は 1 回分だけ覚える。** 1 手のあとの待ちや移動のあいだに押された向き・Space・道具は、`dungeon/stepInput.ts` の `DungeonStepInput` が次に動けるコマまで覚える。覚えるのは最後に押された 1 つで、同じコマなら Space が向きに勝つ。階が変わったとき・町に戻ったときは捨てる。道具を Space と同じ扱いにするのは、急いで押した薬が黙って消えるほうが困るからで、待ちは短い(0.14 秒)ので別の場面で使われる心配は小さい。新しく押された向きと Space は、押している長さに関係なく自動の探索と攻撃を止める。
 - **ドットの密度を揃える。** キットの絵は 44 ピクセル、仮の絵は 32 ピクセルで 1 ワールド単位。画像を好きな倍率で置かない。
   例外はキットの迷宮の入口と帰還の門で、粗く描かれているため 22 ピクセルで 1 単位にしている。
+  これから作る絵は 88 ピクセルで 1 単位にする([docs/world.md](docs/world.md))。絵がそろうまで、いまの絵は上の密度のまま使う。
 - **スプライトの大きさは画像から決まる。** `art.ts` が画像のピクセル数を密度で割ってワールド単位にする。
 - **魔物の絵は 4 コマ(立ち・動き・攻撃・被弾)。** `DungeonView.pose()` が攻撃と被弾のコマを短く見せる。
 - **家は立体、それ以外の物は板。** 家は `houses.ts` が `map.ts` の `HOUSES` から組み立てる。
