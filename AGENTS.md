@@ -125,6 +125,7 @@ CI は `bun run test:coverage` を使う。
 - **家は立体、それ以外の物は板。** 家は `houses.ts` が `map.ts` の `HOUSES` から組み立てる。
   低いカメラからは建物の真後ろが見えないので、家の北側には歩ける場所を作らない(テストで確かめている)。
   プレイヤーが建物を置く形に変えるとき([#30](https://github.com/otomatty/dungeon-life/issues/30))は、置くたびに同じことを確かめる。
+  新しい村([#50](https://github.com/otomatty/dungeon-life/issues/50))を作るときに、この決まりを「道と戸口で、立った人の体が半分以上隠れない」に替え、テストも直す([docs/world.md](docs/world.md))。
 - **町は段々の地形。** タイルは高さを持ち、`heightAt()` が足元の高さを返す(階段は南から北へなだらかに上る)。
   `STEP_HEIGHT` を超える段差は通れないので、段をつなぐのは階段だけ。物や人を置くときは `groundHeight()` の高さに置く。
   マップを変えたら、全員・全部の扉へ歩いて行けることをテスト(`test/map.test.ts`)が確かめる。
