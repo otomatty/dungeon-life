@@ -23,10 +23,10 @@ test("a new game starts in the village and the hero can walk around", async ({ p
 });
 
 test("the hero cannot walk into water", async ({ page }) => {
-	// (21, 24) の北の (21, 23) は水。
-	await openGame(page, { save: makeSave({ tx: 21, tz: 24 }) });
+	// 橋の上の (43, 23) の北の (43, 22) は水。
+	await openGame(page, { save: makeSave({ tx: 43, tz: 23 }) });
 	const before = await readSpot(page);
-	const shore = tileCenter(21, 24).z - 0.5;
+	const shore = tileCenter(43, 23).z - 0.5;
 	await page.keyboard.down("ArrowUp");
 	await expect.poll(async () => (await readSpot(page)).z).toBeLessThan(before.z - 0.1);
 	// 水のマスの手前まで来たら、押し続けても位置が変わらなくなる(止められた)まで待つ。

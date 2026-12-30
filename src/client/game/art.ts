@@ -1,5 +1,7 @@
 import type { Texture } from "three";
+import brambleUrl from "../assets/bramble.png";
 import bushUrl from "../assets/bush.png";
+import deadTreeUrl from "../assets/dead-tree.png";
 import doorUrl from "../assets/door.png";
 import flowersRedUrl from "../assets/flowers-red.png";
 import flowersWhiteUrl from "../assets/flowers-white.png";
@@ -12,12 +14,16 @@ import rockWallUrl from "../assets/rock-wall.png";
 import rockUrl from "../assets/rock.png";
 import roofSlateUrl from "../assets/roof-slate.png";
 import roofTerracottaUrl from "../assets/roof-terracotta.png";
+import stumpUrl from "../assets/stump.png";
 import treeAutumnUrl from "../assets/tree-autumn.png";
 import treeBUrl from "../assets/tree-b.png";
 import treeUrl from "../assets/tree.png";
 import tuftUrl from "../assets/tuft.png";
 import wallGroundUrl from "../assets/wall-ground.png";
 import wallUpperUrl from "../assets/wall-upper.png";
+import waterfallUrl from "../assets/waterfall.png";
+import weedsUrl from "../assets/weeds.png";
+import wildUrl from "../assets/wild.png";
 import windowGlowUrl from "../assets/window-glow.png";
 import windowUrl from "../assets/window.png";
 import kitBarrelUrl from "../assets/kit/barrel.png";
@@ -71,7 +77,6 @@ import kitMossWallUrl from "../assets/kit/moss-wall.png";
 import kitChiefUrl from "../assets/kit/person-chief.png";
 import kitMerchantUrl from "../assets/kit/person-merchant.png";
 import kitTownswomanUrl from "../assets/kit/person-townswoman.png";
-import kitRoadUrl from "../assets/kit/road.png";
 import kitRockUrl from "../assets/kit/rock.png";
 import kitStairsUrl from "../assets/kit/stairs.png";
 import kitTempleDarkUrl from "../assets/kit/temple-dark.png";
@@ -131,9 +136,6 @@ export interface StripArt extends SpriteArt {
 	frames: number;
 }
 
-/** A 64 x 64 kit texture cut into the four tiles it covers: [north, south] rows of [west, east] halves. */
-export type Quarters = readonly [readonly [Texture, Texture], readonly [Texture, Texture]];
-
 export type IconName = ItemKind | "gold" | "bag";
 
 /** The three textures a dungeon is built from. They repeat every KIT_TEXTURE_SPAN units. */
@@ -157,20 +159,22 @@ export interface Art {
 	dungeon: Record<Biome, DungeonTextures>;
 	/** Addresses of the small pictures the screen furniture shows: the things in the bag, gold, the bag itself. */
 	icons: Record<IconName, string>;
-	/** Ground of the town, one tile per quarter of the kit's textures. */
+	/** Ground of the town: repeating textures, two units wide and two deep. */
 	ground: {
-		grass: Quarters;
-		dirt: Quarters;
-		cobble: Quarters;
-		/** Paved road with grass on both sides; it runs north to south and is two tiles wide. */
-		road: Quarters;
-		/** Rough stone: the walls that hold up the terraces, and the stairs between them. */
-		rock: Quarters;
+		grass: Texture;
+		dirt: Texture;
+		cobble: Texture;
+		/** Rough stone: the walls that hold up the terraces, and the sides of the stairs. */
+		rock: Texture;
 	};
 	/** Repeating textures. One world unit is one tile, except where noted. */
 	tiles: {
 		rockWall: Texture;
 		planks: Texture;
+		/** Wasteland that nobody has cleared yet. */
+		wild: Texture;
+		/** Where the river drops, and the foam below. */
+		waterfall: Texture;
 		/** Two units wide and two deep. */
 		water: Texture;
 		/** One unit wide and one storey (1.5 units) tall. */
@@ -186,6 +190,10 @@ export interface Art {
 		rock: SpriteArt;
 		flowers: readonly SpriteArt[];
 		tuft: SpriteArt;
+		weeds: SpriteArt;
+		bramble: SpriteArt;
+		stump: SpriteArt;
+		deadTree: SpriteArt;
 		barrel: SpriteArt;
 		crate: SpriteArt;
 		well: SpriteArt;
@@ -232,23 +240,6 @@ const coarseKitSprite = (url: string) => sprite(url, COARSE_KIT_PIXELS_PER_UNIT)
 async function strip(url: string, frames: number): Promise<StripArt> {
 	const art = await kitSprite(url);
 	return { ...art, width: art.width / frames, frames };
-}
-
-/** One quarter of an image as a repeating tile texture. */
-function quarter(image: HTMLImageElement, column: number, row: number): Texture {
-	const canvas = document.createElement("canvas");
-	canvas.width = image.width / 2;
-	canvas.height = image.height / 2;
-	canvas.getContext("2d")?.drawImage(image, -column * canvas.width, -row * canvas.height);
-	return tileTexture(canvas);
-}
-
-async function quarters(url: string): Promise<Quarters> {
-	const image = await loadImage(url);
-	return [
-		[quarter(image, 0, 0), quarter(image, 1, 0)],
-		[quarter(image, 0, 1), quarter(image, 1, 1)],
-	];
 }
 
 async function glowSprite(url: string, glowUrl: string): Promise<GlowSpriteArt> {
@@ -324,15 +315,16 @@ export async function loadArt(): Promise<Art> {
 			temple: dungeonTextures(kitTempleFloorUrl, kitTempleWallUrl, kitTempleDarkUrl),
 		}),
 		all({
-			grass: quarters(kitGrassUrl),
-			dirt: quarters(kitDirtUrl),
-			cobble: quarters(kitCobbleUrl),
-			road: quarters(kitRoadUrl),
-			rock: quarters(kitRockUrl),
+			grass: tile(kitGrassUrl),
+			dirt: tile(kitDirtUrl),
+			cobble: tile(kitCobbleUrl),
+			rock: tile(kitRockUrl),
 		}),
 		all({
 			rockWall: tile(rockWallUrl),
 			planks: tile(planksUrl),
+			wild: tile(wildUrl),
+			waterfall: tile(waterfallUrl),
 			water: tile(kitWaterUrl),
 			wallGround: tile(wallGroundUrl),
 			wallUpper: tile(wallUpperUrl),
@@ -346,6 +338,10 @@ export async function loadArt(): Promise<Art> {
 			bush: sprite(bushUrl),
 			rock: sprite(rockUrl),
 			tuft: sprite(tuftUrl),
+			weeds: sprite(weedsUrl),
+			bramble: sprite(brambleUrl),
+			stump: sprite(stumpUrl),
+			deadTree: sprite(deadTreeUrl),
 			barrel: kitSprite(kitBarrelUrl),
 			crate: kitSprite(kitCrateUrl),
 			well: kitSprite(kitWellUrl),

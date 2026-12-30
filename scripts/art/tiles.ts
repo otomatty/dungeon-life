@@ -5,6 +5,8 @@ import { clampedAt as at, hash, hex, Img, noise, ramp, random, shade, type Ramp,
 export const TILE = 32;
 
 const GRASS = ramp("#2c5a2b", "#3b7433", "#4d8d3a", "#63a444", "#7dba52");
+const FALLS = ramp("#3d7fa3", "#6aa9c4", "#9ccbdc", "#cbe6ee", "#f2fafb");
+const STUBBLE = ramp("#3f3d20", "#55502a", "#6d6535", "#867a43", "#a39455");
 const DIRT = ramp("#5f4129", "#765335", "#8c6644", "#a27b57", "#b8926c");
 const COBBLE = ramp("#4a4741", "#66625a", "#837e72", "#9f998a", "#bab4a3");
 const ROCK = ramp("#34363e", "#4a4d57", "#636671", "#7d808b", "#989ba5");
@@ -57,6 +59,37 @@ export function dirt(seed: number): Img {
 		img.wrap(x, y + 1, at(DIRT, 3));
 		img.wrap(x + 1, y + 1, at(DIRT, 0));
 		img.wrap(x + 2, y + 1, at(DIRT, 0));
+	}
+	return img;
+}
+
+/** Water falling over a ledge: bright streaks from top to bottom. */
+export function waterfall(seed: number): Img {
+	const img = new Img(TILE, TILE);
+	img.each((x, y) => {
+		// Squeezed across and drawn out downwards, the noise turns into threads of water.
+		const threads = noise((x * 3) % TILE, Math.floor(y / 4), TILE, seed);
+		const spray = noise(x, y, TILE, seed + 3);
+		return shade(FALLS, 0.2 + threads * 0.65 + spray * 0.2, x, y, 0.5);
+	});
+	return img;
+}
+
+/** Ground that nobody has worked for years: dry grass, bare patches and pebbles. */
+export function wild(seed: number): Img {
+	const img = new Img(TILE, TILE);
+	const rand = random(seed);
+	img.each((x, y) => {
+		const bare = noise(x, y, TILE, seed + 7);
+		const light = 0.15 + noise(x, y, TILE, seed) * 0.6;
+		return bare > 0.6 ? shade(DIRT, light * 0.8, x, y, 0.8) : shade(STUBBLE, light, x, y, 0.9);
+	});
+	for (let i = 0; i < 26; i++) {
+		const x = Math.floor(rand() * TILE);
+		const y = Math.floor(rand() * TILE);
+		const height = 2 + Math.floor(rand() * 3);
+		for (let k = 0; k < height; k++) img.wrap(x, y - k, at(STUBBLE, k === height - 1 ? 4 : 3));
+		img.wrap(x + 1, y, at(STUBBLE, 0));
 	}
 	return img;
 }

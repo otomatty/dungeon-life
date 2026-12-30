@@ -1,6 +1,6 @@
 // セーブ → 再読み込み → 続きから。焚き火で休むと記録され、再読み込みで位置と所持金が戻る。
 // サーバーに届かないときは、端末の写し(localStorage)から戻る。
-import { CAMPFIRE } from "../src/client/game/map.ts";
+import { CAMPFIRE, PLAYER_START, tileCenter } from "../src/client/game/map.ts";
 import { expect, test } from "./fixtures.ts";
 import { LOCAL_SAVE_KEY, makeSave, openGame, readSpot, ui, waitForLoaded, waitUntilStill } from "./game.ts";
 
@@ -62,4 +62,15 @@ test("when the server cannot be reached, the copy on the device brings the hero 
 	await waitForLoaded(page);
 	expect(await readSpot(page)).toEqual(spot);
 	await expect(ui.gold(page)).toContainText("555");
+});
+
+test("a hero saved where nobody can walk to any more starts at the empty house", async ({ page }) => {
+	// 地図が変わる前のセーブなど。(60, 9) は川の東の林で、立てるが、歩いては行けない。
+	const cutOff = { tx: 60, tz: 9 };
+	await openGame(page, { save: makeSave(cutOff, { gold: 321 }) });
+	await expect(ui.gold(page)).toContainText("321");
+	const spot = await readSpot(page);
+	expect(spot.x).toBeCloseTo(PLAYER_START.x);
+	expect(spot.z).toBeCloseTo(PLAYER_START.z);
+	expect(spot.z).not.toBeCloseTo(tileCenter(cutOff.tx, cutOff.tz).z);
 });

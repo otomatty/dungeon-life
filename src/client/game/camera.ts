@@ -63,6 +63,8 @@ export const CAMERA_PRESETS: readonly [CameraPreset, ...CameraPreset[]] = [
 	preset("close", CAMERA_TEXT.presets.close, { pitch: 39, distance: 15, fov: 26, blur: 3, focusRange: 5.5 }),
 	preset("overhead", CAMERA_TEXT.presets.overhead, { pitch: 56, distance: 16, fov: 26, blur: 2.5, focusRange: 6 }),
 	preset("low", CAMERA_TEXT.presets.low, { pitch: 24, distance: 13, fov: 30, blur: 3.5, focusRange: 4.5 }),
+	// Far back, to take in half the valley at once.
+	preset("far", CAMERA_TEXT.presets.far, { pitch: 32, distance: 46, fov: 28, blur: 1.5, focusRange: 14 }),
 ];
 
 export const DEFAULT_CAMERA: Record<Orientation, CameraSettings> = CAMERA_PRESETS[0].settings;

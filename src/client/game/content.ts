@@ -12,13 +12,13 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 		speaker: "村の女性",
 		lines: [
 			"ようこそ、崖のふもとの村へ。",
-			"広場の井戸の水は、山の雪どけ水なのよ。",
+			"水は、橋のたもとで川からくむの。山の雪どけ水なのよ。",
 			"夜になると街灯と家の窓に明かりがともるわ。右上のボタンで昼と夜を切り替えてごらんなさい。",
 		],
 	},
 	chief: {
 		speaker: "村長",
-		lines: ["この村は、北の崖に守られて百年になる。", "川の向こうの草原には、旅人が火をたく野営地があるのじゃ。"],
+		lines: ["この村は、北の崖に守られて百年になる。", "川の東には、去った者の空き家がある。まわりは荒れ地のままじゃ。"],
 	},
 	merchant: {
 		speaker: "商人",
@@ -26,7 +26,7 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 	},
 	fisher: {
 		speaker: "漁師",
-		lines: ["橋のたもとは、よく釣れるんだ。", "川は深い。渡るなら必ず橋を使うんだぞ。"],
+		lines: ["この桟橋は、よく釣れるんだ。", "川は深い。渡るなら必ず橋を使うんだぞ。"],
 	},
 	child: {
 		speaker: "子ども",
@@ -94,7 +94,7 @@ export const TEXT = {
 
 export const CAMERA_TEXT = {
 	labels: { pitch: "角度", distance: "距離", fov: "画角", blur: "ぼかし", focusRange: "ピント幅" },
-	presets: { standard: "標準", close: "近め", overhead: "見下ろし", low: "ローアングル" },
+	presets: { standard: "標準", close: "近め", overhead: "見下ろし", low: "ローアングル", far: "見渡し" },
 	copy: "値をコピー",
 	copied: "コピーしました",
 	selectText: "上の文字を選択してください",

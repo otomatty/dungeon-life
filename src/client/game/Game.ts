@@ -26,10 +26,12 @@ import {
 	moveWithCollision,
 	NPCS,
 	PLAYER_START,
+	SCENERY_MARGIN,
 	tileCenter,
 	STANDING_LOOKS,
 	groundHeight,
 	heightAt,
+	isReachableAt,
 } from "./map.ts";
 import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
@@ -43,9 +45,8 @@ const CAMERA_FOLLOW_RATE = 6;
 const FOCUS_HEIGHT = 0.5;
 /** How far north of the hero (away from the camera) the town is still perfectly sharp, in tiles. */
 const FOCUS_LEAD = 2;
-/** How much of the diorama's side wall (below the ground) and of the empty space beside it may be shown. */
-const VISIBLE_WALL_DEPTH = 2;
-const VISIBLE_SIDE_MARGIN = 1;
+/** The view widens with distance: this much wider than at the hero, the end of the drawn land must still lie outside it. */
+const VIEW_SPREAD = 1.8;
 /** In a dungeon the hero glides from tile to tile at this speed, in tiles per second. */
 const STEP_SPEED = 7.5;
 /** Shortest pause between two turns, so that holding a direction walks at a steady pace. */
@@ -253,9 +254,10 @@ export class Game {
 	}
 
 	private restore(save: SaveData) {
-		// Ignore a saved position that is no longer walkable (for example after the map changed).
-		if (canStandAt(save.player.x, save.player.z, PLAYER_RADIUS)) {
-			this.standInTown(save.player.x, save.player.z);
+		// Ignore a saved position the hero could not have walked to: the map may have changed since.
+		const { x, z } = save.player;
+		if (canStandAt(x, z, PLAYER_RADIUS) && isReachableAt(x, z)) {
+			this.standInTown(x, z);
 			this.player.facing = save.player.facing;
 			this.snapCamera();
 		}
@@ -287,14 +289,14 @@ export class Game {
 		this.post.depthOfField.cocMaterial.focusRange = settings.focusRange;
 		this.dayNight.setCameraDistance(settings.distance);
 
-		// Work out how far the view reaches, then stop the camera before it shows empty space
-		// below the southern edge or beside the map.
+		// Work out how far the view reaches, then stop the camera before it shows where the
+		// drawn land ends, to the south or on either side.
 		const halfFov = MathUtils.degToRad(this.camera.fov / 2);
 		const pitch = Math.atan2(this.cameraOffset.y, this.cameraOffset.z);
-		const reachToWallBase = (this.cameraOffset.y + VISIBLE_WALL_DEPTH) / Math.tan(pitch + halfFov);
+		const reachToBottom = this.cameraOffset.y / Math.tan(pitch + halfFov);
 		const reachSideways = this.cameraOffset.length() * Math.tan(halfFov) * aspect;
-		this.cameraMaxZ = MAP_DEPTH / 2 - this.cameraOffset.z + reachToWallBase;
-		this.cameraMaxX = Math.max(0, MAP_WIDTH / 2 + VISIBLE_SIDE_MARGIN - reachSideways);
+		this.cameraMaxZ = MAP_DEPTH / 2 + SCENERY_MARGIN - this.cameraOffset.z + reachToBottom;
+		this.cameraMaxX = Math.max(0, MAP_WIDTH / 2 + SCENERY_MARGIN - reachSideways * VIEW_SPREAD);
 		// A dungeon is walled in on every side, so there the camera simply follows the hero.
 		if (this.run !== null) this.cameraMaxZ = this.cameraMaxX = Number.POSITIVE_INFINITY;
 	}

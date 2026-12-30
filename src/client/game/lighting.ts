@@ -1,5 +1,6 @@
-import { Color, DirectionalLight, Fog, HemisphereLight, type Scene } from "three";
+import { Color, DirectionalLight, Fog, HemisphereLight, Object3D, Vector3, type Scene } from "three";
 import type { TimeOfDay } from "../../shared/save.ts";
+import { MAP_DEPTH, MAP_WIDTH } from "./map.ts";
 
 interface Mood {
 	sunColor: Color;
@@ -42,6 +43,10 @@ const UNDERGROUND: Mood = {
 
 const TRANSITION_SECONDS = 1.6;
 
+/** The lowest and highest points of the valley that matter for shadows: the lake bed, and the trees on the northern cliffs. */
+const LAND_BOTTOM = -1;
+const LAND_TOP = 13;
+
 function mix(a: number, b: number, t: number): number {
 	return a + (b - a) * t;
 }
@@ -62,16 +67,10 @@ export class DayNight {
 	/** shadowMapSize: width of the square shadow texture, in pixels (larger is sharper but heavier). */
 	constructor(scene: Scene, shadowMapSize: number) {
 		// One fixed shadow map covers the whole diorama, so shadows never shimmer as the camera moves.
-		this.sun.position.set(-19.5, 18, 13.5);
+		this.sun.position.set(-46.8, 43.2, 32.4);
 		this.sun.castShadow = true;
 		this.sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-		// Wide and deep enough for the whole village, from the meadow to the tops of the cliffs.
-		this.sun.shadow.camera.left = -28;
-		this.sun.shadow.camera.right = 28;
-		this.sun.shadow.camera.top = 26;
-		this.sun.shadow.camera.bottom = -24;
-		this.sun.shadow.camera.near = 1;
-		this.sun.shadow.camera.far = 85;
+		this.coverValley();
 		this.sun.shadow.bias = -0.0004;
 		this.sun.shadow.normalBias = 0.03;
 		this.sun.shadow.radius = 2.5;
@@ -81,6 +80,36 @@ export class DayNight {
 		scene.background = this.background;
 		scene.fog = this.fog;
 		this.apply();
+	}
+
+	/** Makes the shadow map just large enough for the whole valley, from the lake to the trees on the cliffs. */
+	private coverValley() {
+		const { camera } = this.sun.shadow;
+		const eye = new Object3D();
+		eye.position.copy(this.sun.position);
+		// A camera looks along -z, an ordinary object along +z: turned away from the valley, both agree.
+		eye.lookAt(this.sun.position.clone().multiplyScalar(2));
+		eye.updateMatrixWorld();
+		const min = new Vector3(Infinity, Infinity, Infinity);
+		const max = new Vector3(-Infinity, -Infinity, -Infinity);
+		for (const x of [-MAP_WIDTH / 2, MAP_WIDTH / 2]) {
+			for (const [z, top] of [
+				[-MAP_DEPTH / 2, LAND_TOP],
+				[MAP_DEPTH / 2, 0],
+			] as const) {
+				for (const y of [LAND_BOTTOM, top]) {
+					const corner = eye.worldToLocal(new Vector3(x, y, z));
+					min.min(corner);
+					max.max(corner);
+				}
+			}
+		}
+		camera.left = min.x;
+		camera.right = max.x;
+		camera.bottom = min.y;
+		camera.top = max.y;
+		camera.near = -max.z;
+		camera.far = -min.z;
 	}
 
 	/**

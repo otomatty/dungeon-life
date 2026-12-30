@@ -176,6 +176,93 @@ export function tuft(seed: number): Img {
 	return img;
 }
 
+const DRY = ramp("#4a4022", "#655a2d", "#82753a", "#a0914b", "#bfae66");
+const THORN = ramp("#1f2617", "#33391f", "#4b4b28", "#5f5a34");
+
+/** A clump of tall, dry weeds, wide enough to close off a tile of the wasteland. */
+export function weeds(seed: number): Img {
+	const img = new Img(36, 26);
+	const rand = random(seed);
+	for (let blade = 0; blade < 34; blade++) {
+		const foot = 3 + rand() * 30;
+		const height = 9 + rand() * 15 * (1 - Math.abs(foot - 18) / 26);
+		const lean = (rand() - 0.5) * 9;
+		const tone = 1 + Math.floor(rand() * 3);
+		for (let k = 0; k < height; k++) {
+			const bend = lean * (k / height) ** 2;
+			img.set(foot + bend, 25 - k, at(DRY, k < 3 ? 0 : tone + (k > height - 3 ? 1 : 0)));
+		}
+	}
+	return img;
+}
+
+/** Thorny runners arching over each other. */
+export function bramble(seed: number): Img {
+	const img = new Img(40, 24);
+	const rand = random(seed);
+	for (let runner = 0; runner < 11; runner++) {
+		const start = 1 + rand() * 22;
+		const span = 12 + rand() * 14;
+		const height = 9 + rand() * 12;
+		const tone = 1 + Math.floor(rand() * 3);
+		for (let step = 0; step <= 40; step++) {
+			const x = start + (span * step) / 40;
+			const y = 23 - Math.sin((Math.PI * step) / 40) * height;
+			img.set(x, y, at(THORN, tone));
+			img.set(x, y + 1, at(THORN, 0));
+			if (step % 7 === 3) img.set(x + 1, y - 1, at(DRY, 3));
+			if (step % 6 === 0) {
+				img.set(x - 1, y - 1, at(LEAF, 1 + (runner % 3)));
+				img.set(x, y - 1, at(LEAF, 2 + (runner % 2)));
+			}
+		}
+	}
+	return img;
+}
+
+/** The stump of a tree that was felled years ago. */
+export function stump(seed: number): Img {
+	const img = new Img(28, 22);
+	trunk(img, 14, 6, 20, 7, seed);
+	for (let y = -4; y <= 4; y++) {
+		for (let x = -8; x <= 8; x++) {
+			const ring = (x / 8) ** 2 + (y / 4) ** 2;
+			if (ring > 1) continue;
+			const dark = ring > 0.82 || (ring > 0.3 && ring < 0.45) || ring < 0.04;
+			img.set(14 + x, 6 + y, at(DRY, dark ? 1 : x < 0 ? 4 : 3));
+		}
+	}
+	img.outline(OUTLINE);
+	return img;
+}
+
+/** A tree that has died: bare branches, no leaves (1.5 x 2.3 units). */
+export function deadTree(seed: number): Img {
+	const img = new Img(48, 74);
+	const rand = random(seed);
+	trunk(img, 24, 30, 72, 3, seed);
+	const branch = (x: number, y: number, angle: number, length: number, thickness: number) => {
+		for (let step = 0; step < length; step++) {
+			const px = x + Math.cos(angle) * step;
+			const py = y - Math.sin(angle) * step;
+			const half = (thickness * (1 - step / length)) / 2;
+			for (let k = -half; k <= half; k++) img.set(px + k, py, at(BARK, k < 0 ? 3 : 1));
+			img.set(px, py, at(BARK, 2));
+		}
+		if (length < 8) return;
+		const tipX = x + Math.cos(angle) * length * 0.7;
+		const tipY = y - Math.sin(angle) * length * 0.7;
+		for (const side of [-1, 1]) {
+			branch(tipX, tipY, angle + side * (0.4 + rand() * 0.4), length * 0.55, thickness * 0.55);
+		}
+	};
+	branch(24, 40, 1.57, 26, 6);
+	branch(23, 46, 2.4, 20, 4);
+	branch(25, 42, 0.8, 21, 4);
+	img.outline(OUTLINE);
+	return img;
+}
+
 /** A street lamp (0.5 x 2.5 units), with a mask of the glass for its night-time glow. */
 export function lamp(): { image: Img; glow: Img } {
 	const image = new Img(16, 80);
