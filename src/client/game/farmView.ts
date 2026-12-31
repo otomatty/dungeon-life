@@ -50,10 +50,13 @@ export class FarmView {
 			new MeshLambertMaterial({ map: art.tiles.cleared }),
 			Math.max(1, this.plots.size),
 		);
-		[...this.plots.values()].forEach(({ ground }, index) => {
+		const pieces = [...this.plots.values()].map(({ ground }) => ground);
+		pieces.forEach((ground, index) => {
 			ground.placeIn(grounds, index);
-			ground.setVisible(false);
 		});
+		// Measured only once, and hidden ground has no size: do it while every tile is there.
+		grounds.computeBoundingSphere();
+		for (const ground of pieces) ground.setVisible(false);
 		grounds.receiveShadow = true;
 
 		// The mark shines by itself, so it is just as easy to see at night, and shows through the weeds.

@@ -12,6 +12,7 @@ import {
 	type TilePos,
 } from "../src/client/game/map.ts";
 import { coveredTiles } from "../src/client/game/house.ts";
+import { createRandom } from "../src/client/game/random.ts";
 import { Wanderer } from "../src/client/game/wander.ts";
 import type { Facing } from "../src/shared/save.ts";
 
@@ -139,9 +140,14 @@ describe("the land the hero has opened", () => {
 		clear(farm, spot);
 		expect(canStandAt(x, z, RADIUS, farm.blocked)).toBe(true);
 		expect(farm.isReachableAt(x, z)).toBe(true);
-		const walker = new Wanderer({ x, z }, 0.1, () => 0.5, farm.blocked);
-		for (let i = 0; i < 100; i++) walker.update(0.05, null);
-		expect(canStandAt(walker.x, walker.z, RADIUS, farm.blocked)).toBe(true);
+		const walker = new Wanderer({ x, z }, 0.2, createRandom(5), farm.blocked);
+		const visited = new Set<string>();
+		for (let i = 0; i < 400; i++) {
+			walker.update(0.05, null);
+			visited.add(`${walker.x},${walker.z}`);
+			expect(canStandAt(walker.x, walker.z, RADIUS, farm.blocked)).toBe(true);
+		}
+		expect(visited.size).toBeGreaterThan(5);
 	});
 
 	it("is not within reach while it is cut off from every road", () => {

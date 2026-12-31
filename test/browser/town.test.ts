@@ -295,6 +295,27 @@ describe("the wasteland", () => {
 		expect(drawnOn(view.object, ROCK.tx, ROCK.tz).ground).toBe(0);
 	});
 
+	it("still covers every tile to its corners, though it was first drawn with no ground showing", () => {
+		const { object } = new FarmView(loadedArt);
+		const scene = new Scene();
+		scene.add(object);
+		renderer = new WebGLRenderer();
+		renderer.setSize(4, 4);
+		// 描くかどうかを決める範囲(境界球)は、最初に描くときに 1 回だけ計算される。
+		renderer.render(scene, new PerspectiveCamera());
+		const grounds = object.children.find((child) => child instanceof InstancedMesh);
+		if (!(grounds instanceof InstancedMesh)) throw new Error("開いた地面のメッシュがありません。");
+		const outside = TILES.flatMap((row, tz) =>
+			row.flatMap((tile, tx) => {
+				if (tile.ground !== "wild" || tile.deco === null) return [];
+				const { x, z } = tileCenter(tx, tz);
+				const corners = [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].map((dz) => new Vector3(x + dx, tile.height, z + dz)));
+				return corners.every((corner) => grounds.boundingSphere?.containsPoint(corner) === true) ? [] : [{ tx, tz }];
+			}),
+		);
+		expect(outside).toEqual([]);
+	});
+
 	it("frames the tile to work on, and nothing when there is none", () => {
 		const view = new FarmView(loadedArt);
 		const mark = markOf(view.object);
