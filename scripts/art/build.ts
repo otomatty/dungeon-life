@@ -23,6 +23,8 @@ const images: Record<string, Img> = {
 	// Ground
 	"rock-wall": tiles.rockWall(41),
 	planks: tiles.planks(51),
+	wild: tiles.wild(61),
+	waterfall: tiles.waterfall(71),
 	// Buildings
 	"wall-ground": tiles.wallGround(71),
 	"wall-upper": tiles.wallUpper(72),
@@ -39,6 +41,11 @@ const images: Record<string, Img> = {
 	"flowers-red": sprites.flowers(141, "#d9435e"),
 	"flowers-white": sprites.flowers(142, "#f4f1e4"),
 	tuft: sprites.tuft(151),
+	// The wasteland
+	weeds: sprites.weeds(161),
+	bramble: sprites.bramble(162),
+	stump: sprites.stump(163),
+	"dead-tree": sprites.deadTree(164),
 	"light-ray": sprites.lightRay(),
 };
 

@@ -20,7 +20,6 @@ import type { Art, SpriteArt } from "./art.ts";
 import { createHouses } from "./houses.ts";
 import {
 	CAMPFIRE,
-	CLIFF_TREES,
 	DUNGEON_ENTRANCE,
 	groundHeight,
 	heightAt,
@@ -30,9 +29,10 @@ import {
 	MAP_DEPTH,
 	MAP_WIDTH,
 	PROPS,
+	SCENERY_MARGIN,
+	sceneryAt,
 	TILES,
 	tileCenter,
-	WELL,
 } from "./map.ts";
 import { createSpriteGeometry, createSpriteMaterials, type SpriteMaterials } from "./spriteMesh.ts";
 import { createRandom } from "./random.ts";
@@ -87,10 +87,10 @@ export function createProps(art: Art): Props {
 	const jitter = (amount: number) => (random() - 0.5) * amount;
 
 	const plantTree = (pine: boolean, tx: number, tz: number) => {
-		const tree = pine ? sprites.pine : sprites.trees[(tx * 7 + tz * 13) % sprites.trees.length];
+		const tree = pine ? sprites.pine : sprites.trees[Math.abs(tx * 7 + tz * 13) % sprites.trees.length];
 		if (tree === undefined) return;
 		const { x, z } = tileCenter(tx, tz);
-		batch.add(tree, x + jitter(0.3), z + jitter(0.3), groundHeight(tx, tz), 0.9 + random() * 0.25);
+		batch.add(tree, x + jitter(0.3), z + jitter(0.3), sceneryAt(tx, tz)?.height ?? 0, 0.9 + random() * 0.25);
 	};
 
 	TILES.forEach((row, tz) => {
@@ -115,6 +115,19 @@ export function createProps(art: Art): Props {
 						if (flower !== undefined) batch.add(flower, x + jitter(0.8), z + jitter(0.8), y);
 					}
 					break;
+				case "weeds":
+				case "bramble":
+					// The wasteland is overgrown: two plants to a tile leave no gap to slip through.
+					for (const [dx, dz] of [
+						[-0.22, -0.2],
+						[0.22, 0.2],
+					] as const)
+						batch.add(sprites[tile.deco], x + dx + jitter(0.2), z + dz + jitter(0.2), y, 0.85 + random() * 0.35);
+					break;
+				case "stump":
+				case "deadTree":
+					batch.add(sprites[tile.deco], x + jitter(0.3), z + jitter(0.3), y);
+					break;
 				case null:
 					// Tufts of long grass sprinkled over the open meadow.
 					if (tile.ground === "grass" && !isBlockedAt(x, z) && random() < 0.14) {
@@ -123,7 +136,17 @@ export function createProps(art: Art): Props {
 			}
 		});
 	});
-	for (const { tx, tz, pine } of CLIFF_TREES) plantTree(pine, tx, tz);
+
+	// Woods close off the view past the edges of the map, but do not stand right in front of the hero.
+	for (let tz = -SCENERY_MARGIN; tz < MAP_DEPTH + SCENERY_MARGIN; tz++) {
+		for (let tx = -SCENERY_MARGIN; tx < MAP_WIDTH + SCENERY_MARGIN; tx++) {
+			const beyond = Math.max(-tx, tx - MAP_WIDTH + 1, -tz, tz - MAP_DEPTH + 1);
+			const ground = sceneryAt(tx, tz)?.ground;
+			if (beyond > 2 && (ground === "grass" || ground === "cliff") && random() < 0.3) {
+				plantTree(random() < 0.45, tx, tz);
+			}
+		}
+	}
 
 	for (const prop of PROPS) {
 		const { x, z } = tileCenter(prop.tx, prop.tz);
@@ -132,8 +155,6 @@ export function createProps(art: Art): Props {
 	// The stone doorway that leads down into the dungeon.
 	const entrance = tileCenter(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz);
 	batch.add(sprites.entrance, entrance.x, entrance.z, groundHeight(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz));
-	const well = tileCenter(WELL.tx, WELL.tz);
-	batch.add(sprites.well, well.x + 0.5, well.z + 0.2, groundHeight(WELL.tx, WELL.tz));
 
 	// Street lamps: the glass shines through a glow mask, and each lamp carries a real light.
 	const lampMaterials = createSpriteMaterials(sprites.lamp.texture);
@@ -208,18 +229,19 @@ function createCampfire(art: Art): { group: Group; update(elapsedSec: number, ni
 function createSunRays(ray: SpriteArt): { group: Group; update(elapsedSec: number, night: number): void } {
 	const group = new Group();
 	const spots = [
-		{ tx: 6, tz: 5, scale: 3.2 },
-		{ tx: 13, tz: 3, scale: 3.6 },
-		{ tx: 21, tz: 5, scale: 3.4 },
-		{ tx: 29, tz: 4, scale: 3.6 },
-		{ tx: 35, tz: 6, scale: 3 },
-		{ tx: 9, tz: 11, scale: 2.8 },
-		{ tx: 17, tz: 9, scale: 2.6 },
-		{ tx: 26, tz: 12, scale: 2.8 },
-		{ tx: 32, tz: 10, scale: 3 },
-		{ tx: 12, tz: 18, scale: 2.4 },
-		{ tx: 23, tz: 19, scale: 2.4 },
-		{ tx: 33, tz: 20, scale: 2.6 },
+		{ tx: 5, tz: 12, scale: 3 },
+		{ tx: 14, tz: 6, scale: 3.4 },
+		{ tx: 22, tz: 12, scale: 2.8 },
+		{ tx: 29, tz: 7, scale: 3.4 },
+		{ tx: 35, tz: 17, scale: 2.6 },
+		{ tx: 19, tz: 18, scale: 2.8 },
+		{ tx: 27, tz: 21, scale: 2.6 },
+		{ tx: 24, tz: 28, scale: 2.4 },
+		{ tx: 44, tz: 20, scale: 2.8 },
+		{ tx: 49, tz: 14, scale: 3 },
+		{ tx: 57, tz: 19, scale: 3 },
+		{ tx: 66, tz: 16, scale: 3.2 },
+		{ tx: 62, tz: 29, scale: 2.8 },
 	];
 	// The beam in the picture slants down to the right, away from the sun on the left.
 	const geometry = new PlaneGeometry(ray.width, ray.height);
@@ -260,7 +282,7 @@ function createFireflies(random: () => number): {
 	points: Points;
 	update(elapsedSec: number, night: number): void;
 } {
-	const count = 130;
+	const count = 300;
 	const origins = new Float32Array(count * 3);
 	for (let i = 0; i < count; i++) {
 		const x = (random() - 0.5) * MAP_WIDTH;

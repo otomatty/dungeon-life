@@ -4,7 +4,9 @@ import {
 	Mesh,
 	MeshLambertMaterial,
 	PerspectiveCamera,
+	Raycaster,
 	Scene,
+	Vector3,
 	WebGLRenderer,
 	type Object3D,
 } from "three";
@@ -12,7 +14,18 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Effect, EffectPass } from "postprocessing";
 import { createHouses } from "../../src/client/game/houses.ts";
 import { DayNight } from "../../src/client/game/lighting.ts";
-import { HOUSES } from "../../src/client/game/map.ts";
+import { houseTopAt } from "../../src/client/game/house.ts";
+import {
+	heightAt,
+	HOUSES,
+	MAP_DEPTH,
+	MAP_WIDTH,
+	SCENERY_MARGIN,
+	STEP_HEIGHT,
+	TILES,
+	tileCenter,
+	WATER_DEPTH,
+} from "../../src/client/game/map.ts";
 import { createPostProcessing, type PostProcessing } from "../../src/client/game/post.ts";
 import { createProps } from "../../src/client/game/props.ts";
 import { createTerrain } from "../../src/client/game/terrain.ts";
@@ -55,6 +68,22 @@ function windowGlow(root: Object3D): number[] {
 	return found;
 }
 
+/** すべての材質のうち、いちばん強く自分で光っているものの明るさ。光る絵があるかどうかでは選ばない。 */
+function strongestLight(root: Object3D): number {
+	let strongest = 0;
+	root.traverse((child) => {
+		if (!(child instanceof Mesh)) return;
+		const own: unknown = child.material;
+		const materials: readonly unknown[] = Array.isArray(own) ? own : [own];
+		for (const material of materials) {
+			if (!(material instanceof MeshLambertMaterial)) continue;
+			const { r, g, b } = material.emissive;
+			strongest = Math.max(strongest, Math.max(r, g, b) * material.emissiveIntensity);
+		}
+	});
+	return strongest;
+}
+
 /** まとめて描かれる絵それぞれの、コピーの数。 */
 function batchSizes(root: Object3D): number[] {
 	const sizes: number[] = [];
@@ -64,7 +93,48 @@ function batchSizes(root: Object3D): number[] {
 	return sizes;
 }
 
+/** 真上から見て、その地点でいちばん高い面の高さ。何もなければ null。 */
+function topAt(root: Object3D, x: number, z: number): number | null {
+	const [hit] = new Raycaster(new Vector3(x, 30, z), new Vector3(0, -1, 0)).intersectObject(root, true);
+	return hit?.point.y ?? null;
+}
+
 describe("the terrain", () => {
+	it("is drawn at the height people walk on, tile by tile", () => {
+		const { object } = createTerrain(loadedArt);
+		object.updateMatrixWorld(true);
+		for (let tz = 0; tz < MAP_DEPTH; tz += 3) {
+			for (let tx = tz % 2; tx < MAP_WIDTH; tx += 2) {
+				const { x, z } = tileCenter(tx, tz);
+				const ground = TILES[tz]?.[tx]?.ground;
+				// 欄干や杭は板の上に立つので、少しずらした点を見る。
+				const top = topAt(object, x + 0.05, z + 0.05);
+				const expected = heightAt(x + 0.05, z + 0.05) - (ground === "water" ? WATER_DEPTH : 0);
+				if (top === null) throw new Error(`マス (${tx}, ${tz}) に地面がありません。`);
+				// 階段は細かい段で描くので、なだらかな坂との差が 1 段分まで出る。
+				const tolerance = ground === "stairs" ? STEP_HEIGHT / 2 : 0.02;
+				expect(Math.abs(top - expected), `マス (${tx}, ${tz})`).toBeLessThanOrEqual(tolerance);
+			}
+		}
+	});
+
+	it("goes on past the edges of the map, so the view never ends in empty space", () => {
+		const { object } = createTerrain(loadedArt);
+		object.updateMatrixWorld(true);
+		const east = MAP_WIDTH / 2;
+		const south = MAP_DEPTH / 2;
+		const beyond = SCENERY_MARGIN - 0.5;
+		for (const [x, z] of [
+			[-east - beyond, 0],
+			[east + beyond, 0],
+			[0, -south - beyond],
+			[0, south + beyond],
+		] as const) {
+			expect(topAt(object, x, z), `(${x}, ${z})`).not.toBeNull();
+			expect(topAt(object, x + Math.sign(x), z + Math.sign(z)), `(${x}, ${z}) の外`).toBeNull();
+		}
+	});
+
 	it("is built from the map and can scroll its river", () => {
 		const terrain = createTerrain(loadedArt);
 		expect(meshCount(terrain.object)).toBeGreaterThan(0);
@@ -97,11 +167,35 @@ describe("the houses", () => {
 		expect(Math.max(...glow())).toBeGreaterThan(dusk);
 	});
 
-	it("put every house on the ground inside the map", () => {
+	it("stand as high and as wide as the rules for hiding people assume", () => {
 		const { object } = createHouses(loadedArt, HOUSES);
-		for (const house of object.children) {
-			expect(Number.isFinite(house.position.x + house.position.y + house.position.z)).toBe(true);
+		object.updateMatrixWorld(true);
+		for (const house of HOUSES) {
+			const base = heightAt(house.x - MAP_WIDTH / 2, house.z - MAP_DEPTH / 2);
+			for (let dx = -2.75; dx <= 2.75; dx += 0.5) {
+				for (let dz = -2.75; dz <= 2.75; dz += 0.5) {
+					const expected = houseTopAt(house, house.x + dx, house.z + dz);
+					if (expected === 0) continue;
+					const top = topAt(object, house.x + dx - MAP_WIDTH / 2, house.z + dz - MAP_DEPTH / 2);
+					if (top === null) throw new Error(`(${house.x + dx}, ${house.z + dz}) に屋根がありません。`);
+					// 模型の屋根には厚みがあり、煙突も立つ。計算より低いことはない。
+					expect(top - base, `(${house.x + dx}, ${house.z + dz})`).toBeGreaterThan(expected - 0.05);
+					expect(top - base, `(${house.x + dx}, ${house.z + dz})`).toBeLessThan(expected + 1.2);
+				}
+			}
 		}
+	});
+
+	it("show no light in a house where nobody lives", () => {
+		const vacant = HOUSES.filter((house) => house.vacant === true);
+		expect(vacant).toHaveLength(1);
+		const empty = createHouses(loadedArt, vacant);
+		empty.update(1);
+		expect(strongestLight(empty.object)).toBe(0);
+		// 人の住む家は、同じ調べ方で光って見える。
+		const lived = createHouses(loadedArt, HOUSES);
+		lived.update(1);
+		expect(strongestLight(lived.object)).toBeGreaterThan(0);
 	});
 });
 

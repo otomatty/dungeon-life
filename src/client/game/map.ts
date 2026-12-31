@@ -1,8 +1,25 @@
 // Map data and collision. This module has no rendering dependencies so it can
 // be unit-tested on its own.
 
-export type Ground = "grass" | "path" | "stone" | "water" | "bridge" | "cliff" | "stairs";
-export type Deco = "tree" | "pine" | "bush" | "flower" | "rock";
+import { coveredTiles, doorstepOf, type HouseDef } from "./house.ts";
+import { createRandom } from "./random.ts";
+import { GROUND_DRAWING, LEVEL_DRAWING } from "./valley.ts";
+
+/** "wild" is the wasteland nobody has cleared yet, "planks" a bridge or a jetty over water. */
+export type Ground = "grass" | "wild" | "path" | "stone" | "water" | "planks" | "cliff" | "stairs";
+export type Deco =
+	| "tree"
+	| "pine"
+	| "bush"
+	| "flower"
+	| "rock"
+	// These grow only in the wasteland.
+	| "bramble"
+	| "weeds"
+	| "stump"
+	| "deadTree";
+/** The direction in which a flight of stairs climbs. None climbs south: the camera would see only its back. */
+export type Climb = "north" | "east" | "west";
 /** Which character sheet an NPC uses. */
 export type NpcLook =
 	| "townswoman"
@@ -23,28 +40,16 @@ export interface Tile {
 	ground: Ground;
 	deco: Deco | null;
 	/**
-	 * Height of the top surface, in world units. The village is built on terraces, so this differs
-	 * from tile to tile. A stairs tile rises by one unit from this height at its south edge to the
-	 * next terrace at its north edge.
+	 * Height of the top surface, in world units. For water it is the height of the banks (the water
+	 * itself lies WATER_DEPTH lower), for stairs that of their lower end: they climb one level.
 	 */
 	height: number;
+	climbs: Climb | null;
 }
 
 export interface TilePos {
 	tx: number;
 	tz: number;
-}
-
-export interface HouseDef extends TilePos {
-	/** Footprint in tiles. The front wall and the door face south (towards the camera). */
-	width: number;
-	depth: number;
-	storeys: 1 | 2;
-	roof: "slate" | "terracotta";
-	/** Direction of the roof ridge: "x" turns a tiled slope to the camera, "z" turns a gable to it. */
-	ridge: "x" | "z";
-	/** Which tile of the front wall holds the door, counted from the west. */
-	door: number;
 }
 
 export interface NpcDef extends TilePos {
@@ -58,235 +63,242 @@ export interface PropDef extends TilePos {
 	kind: "barrel" | "crate";
 }
 
-export const MAP_WIDTH = 40;
-export const MAP_DEPTH = 30;
+export const MAP_WIDTH = GROUND_DRAWING[0]?.length ?? 0;
+export const MAP_DEPTH = GROUND_DRAWING.length;
 
+/** Height of one level of the land, in world units. */
+export const LEVEL_HEIGHT = 0.7;
+/** How far the water lies below its banks. */
+export const WATER_DEPTH = 0.28;
 /** How high a step the hero takes in their stride. Anything higher is a wall or a drop. */
 export const STEP_HEIGHT = 0.4;
 
-/**
- * The houses stand with their backs to something that cannot be walked on (the cliff, a hedge).
- * A building hides the ground directly behind it from the low camera, so nobody may go there.
- */
+/** The houses that have always stood here: six in the village, and the empty one across the river. */
+export const HERO_HOUSE: HouseDef = {
+	x: 50.1,
+	z: 18.4,
+	width: 4,
+	depth: 2,
+	turn: 14,
+	storeys: 1,
+	roof: "terracotta",
+	ridge: "x",
+	door: 1,
+	vacant: true,
+};
 export const HOUSES: readonly HouseDef[] = [
-	// The upper village, in a row under the cliff.
-	{ tx: 3, tz: 4, width: 4, depth: 2, storeys: 2, roof: "terracotta", ridge: "x", door: 1 },
-	{ tx: 9, tz: 4, width: 3, depth: 2, storeys: 1, roof: "slate", ridge: "z", door: 1 },
-	{ tx: 13, tz: 4, width: 5, depth: 2, storeys: 2, roof: "slate", ridge: "x", door: 2 },
-	{ tx: 22, tz: 4, width: 3, depth: 2, storeys: 2, roof: "terracotta", ridge: "z", door: 1 },
-	{ tx: 27, tz: 4, width: 4, depth: 2, storeys: 1, roof: "terracotta", ridge: "x", door: 2 },
-	{ tx: 33, tz: 4, width: 3, depth: 2, storeys: 2, roof: "slate", ridge: "z", door: 1 },
-	// One on the bastion west of the plaza, one on the lower terrace by the river.
-	{ tx: 3, tz: 13, width: 4, depth: 2, storeys: 1, roof: "slate", ridge: "x", door: 1 },
-	{ tx: 30, tz: 18, width: 3, depth: 2, storeys: 2, roof: "terracotta", ridge: "z", door: 1 },
+	// The west hill.
+	{ x: 20.5, z: 20.6, width: 3, depth: 2, turn: -16, storeys: 1, roof: "terracotta", ridge: "x", door: 1 },
+	{ x: 13.9, z: 20.1, width: 3, depth: 2, turn: 33, storeys: 2, roof: "slate", ridge: "x", door: 1 },
+	// The lower street.
+	{ x: 27.1, z: 29.6, width: 3, depth: 2, turn: -13, storeys: 1, roof: "terracotta", ridge: "x", door: 1 },
+	{ x: 23.3, z: 29.8, width: 3, depth: 2, turn: -5, storeys: 1, roof: "slate", ridge: "z", door: 1 },
+	{ x: 36.1, z: 29.6, width: 3, depth: 2, turn: 14, storeys: 1, roof: "slate", ridge: "x", door: 1 },
+	{ x: 40.2, z: 31, width: 3, depth: 2, turn: -24, storeys: 1, roof: "terracotta", ridge: "x", door: 1 },
+	HERO_HOUSE,
 ];
 
 /** Street lamps, lit at night. */
 export const LAMPS: readonly TilePos[] = [
-	{ tx: 18, tz: 8 },
-	{ tx: 13, tz: 12 },
-	{ tx: 26, tz: 12 },
-	{ tx: 18, tz: 19 },
-	{ tx: 21, tz: 19 },
-	{ tx: 22, tz: 25 },
+	{ tx: 18, tz: 22 },
+	{ tx: 33, tz: 25 },
+	{ tx: 41, tz: 22 },
+	{ tx: 18, tz: 30 },
+	{ tx: 32, tz: 30 },
+	{ tx: 36, tz: 15 },
 ];
 
 export const PROPS: readonly PropDef[] = [
-	{ kind: "barrel", tx: 7, tz: 6 },
-	{ kind: "crate", tx: 8, tz: 6 },
-	{ kind: "barrel", tx: 12, tz: 6 },
-	{ kind: "crate", tx: 25, tz: 6 },
-	{ kind: "crate", tx: 26, tz: 6 },
-	{ kind: "barrel", tx: 31, tz: 6 },
-	{ kind: "crate", tx: 24, tz: 11 },
-	{ kind: "barrel", tx: 16, tz: 26 },
-	{ kind: "crate", tx: 16, tz: 27 },
+	{ kind: "barrel", tx: 22, tz: 21 },
+	{ kind: "crate", tx: 12, tz: 22 },
+	{ kind: "barrel", tx: 29, tz: 30 },
+	{ kind: "crate", tx: 20, tz: 30 },
+	{ kind: "barrel", tx: 41, tz: 33 },
+	{ kind: "crate", tx: 33, tz: 34 },
+	{ kind: "barrel", tx: 36, tz: 34 },
+	{ kind: "crate", tx: 47, tz: 20 },
 ];
 
-/** The well stands on the line between this tile and the next one to the east; both are blocked. */
-export const WELL: TilePos = { tx: 16, tz: 12 };
+/** In the yard of the hero's house. */
+export const CAMPFIRE: TilePos = { tx: 52, tz: 21 };
 
-export const CAMPFIRE: TilePos = { tx: 14, tz: 26 };
+/** The way down into the dungeon, at the end of the ravine in the north-west. */
+export const DUNGEON_ENTRANCE: TilePos = { tx: 4, tz: 9 };
 
-/** The way down into the dungeon, in the meadow east of the road. */
-export const DUNGEON_ENTRANCE: TilePos = { tx: 26, tz: 26 };
+/** Where the road leaves for the market town. Only carts go there; the hero turns back here. */
+export const MARKET_ROAD_END: TilePos = { tx: MAP_WIDTH - 1, tz: 23 };
 
 export const NPCS: readonly NpcDef[] = [
-	{ id: "townswoman", look: "townswoman", tx: 15, tz: 13, wander: 0 },
-	{ id: "chief", look: "chief", tx: 23, tz: 8, wander: 0 },
-	{ id: "merchant", look: "merchant", tx: 27, tz: 7, wander: 0 },
-	{ id: "fisher", look: "fisher", tx: 17, tz: 24, wander: 1 },
-	{ id: "child", look: "child", tx: 11, tz: 19, wander: 3 },
-	{ id: "peddler", look: "peddler", tx: 12, tz: 26, wander: 1 },
-	{ id: "youngMan", look: "youngMan", tx: 24, tz: 19, wander: 2 },
-	{ id: "youngWoman", look: "youngWoman", tx: 9, tz: 8, wander: 2 },
-	{ id: "oldWoman", look: "oldWoman", tx: 7, tz: 16, wander: 1 },
-	{ id: "innkeeper", look: "innkeeper", tx: 33, tz: 20, wander: 1 },
-	{ id: "shrineMaiden", look: "shrineMaiden", tx: 30, tz: 11, wander: 1 },
+	{ id: "townswoman", look: "townswoman", tx: 28, tz: 22, wander: 0 },
+	{ id: "chief", look: "chief", tx: 14, tz: 22, wander: 0 },
+	{ id: "merchant", look: "merchant", tx: 35, tz: 22, wander: 0 },
+	{ id: "fisher", look: "fisher", tx: 35, tz: 37, wander: 1 },
+	{ id: "child", look: "child", tx: 20, tz: 29, wander: 2 },
+	{ id: "peddler", look: "peddler", tx: 55, tz: 21, wander: 1 },
+	{ id: "youngMan", look: "youngMan", tx: 33, tz: 29, wander: 2 },
+	{ id: "youngWoman", look: "youngWoman", tx: 25, tz: 32, wander: 2 },
+	{ id: "oldWoman", look: "oldWoman", tx: 17, tz: 19, wander: 1 },
+	{ id: "innkeeper", look: "innkeeper", tx: 34, tz: 18, wander: 1 },
+	{ id: "shrineMaiden", look: "shrineMaiden", tx: 4, tz: 12, wander: 1 },
 ];
 
-/** Tiles that hold up a pair of stairs (two tiles wide): the western tile of each flight. */
-const STAIRS: readonly TilePos[] = [
-	{ tx: 19, tz: 21 },
-	{ tx: 19, tz: 16 },
-	{ tx: 19, tz: 9 },
-	{ tx: 33, tz: 12 },
+interface Sign {
+	ground: Ground;
+	climbs?: Climb;
+}
+
+const SIGNS: ReadonlyMap<string, Sign> = new Map<string, Sign>([
+	[".", { ground: "grass" }],
+	[",", { ground: "wild" }],
+	["=", { ground: "path" }],
+	[":", { ground: "stone" }],
+	["~", { ground: "water" }],
+	["B", { ground: "planks" }],
+	["A", { ground: "cliff" }],
+	["^", { ground: "stairs", climbs: "north" }],
+	[">", { ground: "stairs", climbs: "east" }],
+	["<", { ground: "stairs", climbs: "west" }],
+]);
+
+/** Reads the two drawings of the valley (see valley.ts): the bare land, with nothing growing on it. */
+export function readLand(groundRows: readonly string[], levelRows: readonly string[]): Tile[][] {
+	return groundRows.map((row, tz) =>
+		Array.from(row, (character, tx) => {
+			const sign = SIGNS.get(character);
+			const level = Number.parseInt(levelRows[tz]?.[tx] ?? "", 36);
+			if (sign === undefined || Number.isNaN(level)) throw new Error(`谷の地図の (${tx}, ${tz}) を読めません。`);
+			return { ground: sign.ground, deco: null, height: level * LEVEL_HEIGHT, climbs: sign.climbs ?? null };
+		}),
+	);
+}
+
+const WALKABLE: ReadonlySet<Ground> = new Set<Ground>(["grass", "path", "stone", "planks", "stairs"]);
+/** Where people walk every day: nothing grows on these, or so close that it hides who walks there. */
+const TRODDEN: ReadonlySet<Ground> = new Set<Ground>(["path", "stone", "planks", "stairs"]);
+
+/** Plants that stand taller than a person, with the height of their pictures in world units. */
+const TALL: Partial<Record<Deco, number>> = { tree: 3.45, pine: 4, deadTree: 2.3 };
+/** Half the height of a person: what stands in front may hide no more than this. */
+const HALF_BODY = 0.6;
+/** The camera looks down by 22 degrees: something hides the ground behind it for 2.5 times its height. */
+const SIGHT_SLOPE = Math.tan((22 * Math.PI) / 180);
+
+/** Everything someone stands in front of, or that stands on a tile of its own. */
+const THINGS: readonly TilePos[] = [...LAMPS, ...PROPS, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
+const HOUSE_TILES: readonly TilePos[] = HOUSES.flatMap((house) => coveredTiles(house));
+const DOORSTEPS: readonly TilePos[] = HOUSES.map((house) => {
+	const { x, z } = doorstepOf(house);
+	return { tx: Math.floor(x), tz: Math.floor(z) };
+});
+
+/** Which tile of the wasteland is overgrown with what: the share of tiles, adding up to one. */
+const OVERGROWTH: readonly (readonly [Deco, number])[] = [
+	["weeds", 0.42],
+	["bramble", 0.3],
+	["rock", 0.12],
+	["stump", 0.08],
+	["bush", 0.05],
+	["deadTree", 0.03],
 ];
+
+function overgrowth(roll: number): Deco {
+	let sum = 0;
+	for (const [deco, share] of OVERGROWTH) {
+		sum += share;
+		if (roll < sum) return deco;
+	}
+	return "weeds";
+}
+
+/** The places as strings, to look them up by. */
+function keysOf(spots: readonly TilePos[]): Set<string> {
+	return new Set(spots.map(({ tx, tz }) => `${tx},${tz}`));
+}
 
 /**
- * Builds the village. Row 0 is the far (north) edge; the camera looks north from low down, so the
- * ground climbs away from it in terraces and everything further back stands higher:
- *
- *   rows  0- 3  cliffs that close off the view (height 6 and 8)
- *   rows  4- 9  upper terrace (3): a row of houses under the cliff, and the village street
- *   rows 10-16  middle terrace (2): the plaza with the well; it juts out as a bastion in the west,
- *               and the upper terrace reaches down over it in the east
- *   rows 17-21  lower terrace (1), ending in a wall that drops into the river
- *   rows 22-23  the river, crossed by a bridge
- *   rows 24-29  the meadow (0): the camp, and the way down into the dungeon
- *
- * One road runs from the meadow over the bridge and up three flights of stairs to the street.
+ * The valley with its trees, bushes and rocks. The land is always the same; `seed` only decides
+ * where things grow. Whatever the seed, nothing grows in anyone's way or hides those on the roads.
  */
-function buildMap(): Tile[][] {
-	const tiles = Array.from({ length: MAP_DEPTH }, () =>
-		Array.from({ length: MAP_WIDTH }, (): Tile => ({ ground: "grass", deco: null, height: 0 })),
-	);
-	const at = (tx: number, tz: number): Tile => {
-		const tile = tiles[tz]?.[tx];
-		if (tile === undefined) throw new Error(`No tile at ${tx},${tz}`);
-		return tile;
-	};
-	/** Changes every tile of a rectangle (both corners included). */
-	const each = (
-		x0: number,
-		z0: number,
-		x1: number,
-		z1: number,
-		change: (tile: Tile, tx: number, tz: number) => void,
-	) => {
-		for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) change(at(tx, tz), tx, tz);
-	};
-	const raise = (x0: number, z0: number, x1: number, z1: number, height: number) => {
-		each(x0, z0, x1, z1, (tile) => {
-			tile.height = height;
-		});
-	};
-	const pave = (x0: number, z0: number, x1: number, z1: number, ground: Ground) => {
-		each(x0, z0, x1, z1, (tile) => {
-			tile.ground = ground;
-		});
-	};
+export function plantValley(seed: number): Tile[][] {
+	const tiles = readLand(GROUND_DRAWING, LEVEL_DRAWING);
+	const random = createRandom(seed);
+	const trodden = tiles.flatMap((row, tz) => row.flatMap((tile, tx) => (TRODDEN.has(tile.ground) ? [{ tx, tz }] : [])));
+	const taken = keysOf([...THINGS, ...HOUSE_TILES, ...DOORSTEPS]);
+	const inView = keysOf([...THINGS, ...DOORSTEPS, ...trodden]);
+	const busy = [...THINGS, ...HOUSE_TILES, ...DOORSTEPS, ...trodden];
 
-	// The terraces, lowest first.
-	raise(0, 0, 39, 21, 1);
-	raise(0, 0, 39, 16, 2);
-	raise(0, 17, 9, 18, 2);
-	raise(0, 0, 39, 9, 3);
-	raise(28, 10, 39, 12, 3);
-	pave(0, 0, 39, 3, "cliff");
-	raise(0, 2, 39, 3, 6);
-	raise(0, 0, 39, 1, 8);
-	pave(0, 22, 39, 23, "water");
-
-	// The road from the meadow to the street, the plaza and the street itself.
-	pave(19, 24, 20, 29, "path");
-	pave(19, 22, 20, 23, "bridge");
-	pave(19, 17, 20, 20, "path");
-	pave(14, 11, 25, 14, "stone");
-	pave(19, 15, 20, 15, "path");
-	pave(19, 10, 20, 10, "path");
-	pave(19, 8, 20, 8, "path");
-	pave(3, 6, 36, 7, "path");
-	pave(33, 8, 34, 11, "path");
-	pave(33, 13, 34, 13, "path");
-	for (const { tx, tz } of STAIRS) {
-		// A flight starts at the height of the ground to its south.
-		each(tx, tz, tx + 1, tz, (tile, x) => {
-			tile.ground = "stairs";
-			tile.height = at(x, tz + 1).height;
-		});
-	}
-
-	// --- Plants ---
-	const footprints = HOUSES.flatMap((house) =>
-		Array.from({ length: house.width * house.depth }, (_unused, index) => ({
-			tx: house.tx + (index % house.width),
-			tz: house.tz + Math.floor(index / house.width),
-		})),
-	);
-	const things: readonly TilePos[] = [
-		...LAMPS,
-		...PROPS,
-		...NPCS,
-		...STAIRS,
-		CAMPFIRE,
-		DUNGEON_ENTRANCE,
-		WELL,
-		{ tx: 20, tz: 27 },
-	];
-	/** True where nothing that blocks the way may grow: on and beside the road, around things, in front of doors. */
-	const keepClear = (tx: number, tz: number) =>
-		(tx >= 17 && tx <= 22) ||
-		things.some((thing) => Math.abs(thing.tx - tx) <= 2 && Math.abs(thing.tz - tz) <= 1) ||
-		HOUSES.some((house) => tx >= house.tx - 1 && tx <= house.tx + house.width && tz === house.tz + house.depth);
-	/** True where something stands (the well takes two tiles). */
-	const taken = (tx: number, tz: number) =>
-		[...things, { tx: WELL.tx + 1, tz: WELL.tz }].some((thing) => thing.tx === tx && thing.tz === tz);
-	const built = (tx: number, tz: number) => footprints.some((spot) => spot.tx === tx && spot.tz === tz);
-
-	each(0, 4, 39, 29, (tile, tx, tz) => {
-		if (tile.ground !== "grass" || built(tx, tz) || taken(tx, tz)) return;
-		// A belt of trees closes off the west and east edges.
-		if (tx <= 2 || tx >= 37) {
-			if ((tx + tz) % 2 === 0) tile.deco = (tx * 3 + tz) % 5 === 0 ? "pine" : "tree";
-			return;
+	/** True when something this tall on a tile would hide someone who stands behind it, further north. */
+	const wouldHide = (tx: number, tz: number, top: number): boolean => {
+		for (let back = 1; back * SIGHT_SLOPE < top; back++) {
+			for (let side = -1; side <= 1; side++) {
+				const height = tiles[tz - back]?.[tx + side]?.height;
+				if (height === undefined || !inView.has(`${tx + side},${tz - back}`)) continue;
+				if (top - back * SIGHT_SLOPE > height + HALF_BODY) return true;
+			}
 		}
-		// Elsewhere plants are scattered by a fixed pattern, so the map is the same every time.
-		const roll = (tx * 73 + tz * 151 + tx * tz * 7) % 97;
-		if (roll < 6) tile.deco = "flower";
-		else if (!keepClear(tx, tz)) {
-			if (roll < 9) tile.deco = "bush";
-			else if (roll < 11) tile.deco = "rock";
-			else if (roll < 13) tile.deco = roll === 11 ? "pine" : "tree";
-		}
+		return false;
+	};
+
+	tiles.forEach((row, tz) => {
+		row.forEach((tile, tx) => {
+			// Both numbers are drawn for every tile, so a change to the map does not move plants elsewhere.
+			const roll = random();
+			const pick = random();
+			if (taken.has(`${tx},${tz}`)) return;
+			let deco: Deco | null = null;
+			if (tile.ground === "wild") deco = overgrowth(roll);
+			else if (tile.ground === "cliff") {
+				if (roll < 0.22) deco = pick < 0.6 ? "pine" : "tree";
+			} else if (tile.ground === "grass") {
+				const away = Math.min(...busy.map((spot) => Math.max(Math.abs(spot.tx - tx), Math.abs(spot.tz - tz))));
+				// Woods close in away from the roads and houses.
+				const trees = Math.min(0.3, 0.035 * (away - 2));
+				if (away > 2 && roll < trees) deco = pick < 0.35 ? "pine" : "tree";
+				else if (away > 1 && roll > 0.93) deco = pick < 0.6 ? "bush" : "rock";
+				else if (roll > 0.86) deco = "flower";
+			}
+			const tall = deco === null ? undefined : TALL[deco];
+			if (tall !== undefined && wouldHide(tx, tz, tile.height + tall)) {
+				deco = tile.ground === "wild" ? "weeds" : tile.ground === "cliff" ? null : "flower";
+			}
+			tile.deco = deco;
+		});
 	});
-	// A hedge behind every house that does not stand against the cliff.
-	for (const house of HOUSES) {
-		each(house.tx, house.tz - 1, house.tx + house.width - 1, house.tz - 1, (tile) => {
-			if (tile.ground === "grass") tile.deco = "bush";
-		});
-	}
 	return tiles;
 }
 
-export const TILES: readonly (readonly Tile[])[] = buildMap();
+/** Decides where things grow until every new game has a seed of its own (#25). */
+const VALLEY_SEED = 20261230;
+export const TILES: readonly (readonly Tile[])[] = plantValley(VALLEY_SEED);
 
-/**
- * Trees on the cliff terraces. Together with the cliffs they form a backdrop that fills the top
- * of the screen, so a low camera never looks out over the edge of the map.
- */
-export const CLIFF_TREES: readonly (TilePos & { pine: boolean })[] = TILES.flatMap((row, tz) =>
-	row.flatMap((tile, tx) =>
-		tile.ground === "cliff" && (tx * 5 + tz * 3) % 4 === 0 ? [{ tx, tz, pine: (tx + tz) % 3 === 0 }] : [],
-	),
-);
+/** How far the land is drawn on past the edges of the map, in tiles. Nobody can walk there. */
+export const SCENERY_MARGIN = 14;
 
-/** Player start, in world coordinates (on the road south of the bridge, looking at the village). */
-export const PLAYER_START = tileCenter(20, 27);
+/** The tile to draw at a place that may lie outside the map: there the land goes on as it was at the edge. */
+export function sceneryAt(tx: number, tz: number): Tile | undefined {
+	return TILES[Math.min(Math.max(tz, 0), MAP_DEPTH - 1)]?.[Math.min(Math.max(tx, 0), MAP_WIDTH - 1)];
+}
 
-/** Height of the top surface of a tile, in world units (for stairs: of their lower, south edge). */
+/** Player start, in world coordinates (in front of the hero's house). */
+export const PLAYER_START = tileCenter(50, 21);
+
+/** Height of the top surface of a tile, in world units (for stairs: of their lower end). */
 export function groundHeight(tx: number, tz: number): number {
 	return TILES[tz]?.[tx]?.height ?? 0;
 }
 
-/** Height of the ground under a point of the world. Stairs climb evenly from their south edge to their north edge. */
+/** Height within a tile, at a point given as shares of its width (from the west) and depth (from the north). */
+function heightWithin(tile: Tile, east: number, south: number): number {
+	const climbed = { north: 1 - south, east, west: 1 - east };
+	return tile.climbs === null ? tile.height : tile.height + climbed[tile.climbs] * LEVEL_HEIGHT;
+}
+
+/** Height of the ground under a point of the world. Stairs climb evenly from one end to the other. */
 export function heightAt(x: number, z: number): number {
-	const tx = Math.floor(x + MAP_WIDTH / 2);
+	const column = x + MAP_WIDTH / 2;
 	const row = z + MAP_DEPTH / 2;
-	const tz = Math.floor(row);
-	const tile = TILES[tz]?.[tx];
-	if (tile === undefined) return 0;
-	return tile.ground === "stairs" ? tile.height + (tz + 1 - row) : tile.height;
+	const tile = TILES[Math.floor(row)]?.[Math.floor(column)];
+	return tile === undefined ? 0 : heightWithin(tile, column - Math.floor(column), row - Math.floor(row));
 }
 
 /** World-space centre of a tile. The map is centred on the origin; +z is south. */
@@ -294,29 +306,61 @@ export function tileCenter(tx: number, tz: number): { x: number; z: number } {
 	return { x: tx + 0.5 - MAP_WIDTH / 2, z: tz + 0.5 - MAP_DEPTH / 2 };
 }
 
-function buildBlockedGrid(): boolean[][] {
-	const walkableGround = new Set<Ground>(["grass", "path", "stone", "bridge", "stairs"]);
-	const blocked = TILES.map((row) =>
-		row.map((tile) => !walkableGround.has(tile.ground) || (tile.deco !== null && tile.deco !== "flower")),
+/** For every tile, whether something keeps people from walking there. */
+export function blockedTiles(tiles: readonly (readonly Tile[])[]): boolean[][] {
+	const blocked = tiles.map((row) =>
+		row.map((tile) => !WALKABLE.has(tile.ground) || (tile.deco !== null && tile.deco !== "flower")),
 	);
-	const block = (tx: number, tz: number) => {
-		const row = blocked[tz];
-		if (row !== undefined && tx >= 0 && tx < MAP_WIDTH) row[tx] = true;
-	};
-	for (const house of HOUSES) {
-		for (let dz = 0; dz < house.depth; dz++) {
-			for (let dx = 0; dx < house.width; dx++) block(house.tx + dx, house.tz + dz);
-		}
-	}
 	// People who stroll about are kept apart from the hero as they move (see Game); only those who stand still block their tile.
 	const standing = NPCS.filter((npc) => npc.wander === 0);
-	for (const spot of [...LAMPS, ...PROPS, ...standing, CAMPFIRE, DUNGEON_ENTRANCE]) block(spot.tx, spot.tz);
-	block(WELL.tx, WELL.tz);
-	block(WELL.tx + 1, WELL.tz);
+	for (const { tx, tz } of [...HOUSE_TILES, ...LAMPS, ...PROPS, ...standing, CAMPFIRE, DUNGEON_ENTRANCE]) {
+		const row = blocked[tz];
+		if (row !== undefined) row[tx] = true;
+	}
 	return blocked;
 }
 
-const BLOCKED = buildBlockedGrid();
+/**
+ * For every tile, whether someone can walk there from the hero's house. Steps from tile to tile
+ * are judged where the two meet, so stairs are entered and left only at their ends.
+ */
+export function reachableTiles(
+	tiles: readonly (readonly Tile[])[],
+	blocked: readonly (readonly boolean[])[],
+): boolean[][] {
+	const reached = tiles.map((row) => row.map(() => false));
+	const queue: TilePos[] = [
+		{ tx: Math.floor(PLAYER_START.x + MAP_WIDTH / 2), tz: Math.floor(PLAYER_START.z + MAP_DEPTH / 2) },
+	];
+	for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+		const { tx, tz } = next;
+		const from = tiles[tz]?.[tx];
+		const row = reached[tz];
+		if (from === undefined || row === undefined || row[tx] === true) continue;
+		row[tx] = true;
+		for (const [dx, dz] of [
+			[1, 0],
+			[-1, 0],
+			[0, 1],
+			[0, -1],
+		] as const) {
+			const to = tiles[tz + dz]?.[tx + dx];
+			if (to === undefined || blocked[tz + dz]?.[tx + dx] !== false) continue;
+			const leave = heightWithin(from, (1 + dx) / 2, (1 + dz) / 2);
+			const enter = heightWithin(to, (1 - dx) / 2, (1 - dz) / 2);
+			if (Math.abs(leave - enter) <= STEP_HEIGHT) queue.push({ tx: tx + dx, tz: tz + dz });
+		}
+	}
+	return reached;
+}
+
+const BLOCKED = blockedTiles(TILES);
+const REACHABLE = reachableTiles(TILES, BLOCKED);
+
+/** True when the tile containing the world point can be walked to from the hero's house. */
+export function isReachableAt(x: number, z: number): boolean {
+	return REACHABLE[Math.floor(z + MAP_DEPTH / 2)]?.[Math.floor(x + MAP_WIDTH / 2)] ?? false;
+}
 
 /** True when the tile containing the world point is blocked or outside the map. */
 export function isBlockedAt(x: number, z: number): boolean {

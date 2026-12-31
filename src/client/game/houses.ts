@@ -14,24 +14,20 @@ import {
 	type Texture,
 } from "three";
 import type { Art } from "./art.ts";
-import { groundHeight, tileCenter, type HouseDef } from "./map.ts";
+import { EAVES, JETTY, ROOF_PITCH, STOREY_HEIGHT, VERGE, type HouseDef } from "./house.ts";
+import { groundHeight, MAP_DEPTH, MAP_WIDTH } from "./map.ts";
 import { repeated } from "./texture.ts";
 
 // Houses are real 3D models: boxes for the walls and a gabled roof, covered with pixel-art
 // textures. The sun throws their shadows across the street, and the windows glow at night.
 
-const STOREY_HEIGHT = 1.5;
-/** How far the upper floor sticks out over the ground floor on every side. */
-const JETTY = 0.1;
-const ROOF_PITCH = MathUtils.degToRad(42);
-/** How far the roof reaches past the walls: down the slope, and beyond the gable ends. */
-const EAVES = 0.3;
-const VERGE = 0.25;
 const ROOF_THICKNESS = 0.12;
 /** Gap that keeps doors and windows from flickering against the wall behind them. */
 const SURFACE_GAP = 0.02;
 const TIMBER_COLOR = 0x4a2f1c;
 const WINDOW_LIGHT = 0xffc56b;
+/** Dulls the walls and the roof of a house that has stood empty for years. */
+const FADED = 0x8f8a78;
 
 export interface Houses {
 	object: Group;
@@ -39,10 +35,10 @@ export interface Houses {
 	update(night: number): void;
 }
 
-/** Box face order is +x, -x, +y, -y, +z, -z: the east and west walls, then top and bottom, then south and north. */
-function wallMaterials(texture: Texture, width: number, depth: number, cap: Material): Material[] {
-	const longSide = new MeshLambertMaterial({ map: repeated(texture, width, 1) });
-	const shortSide = new MeshLambertMaterial({ map: repeated(texture, depth, 1) });
+/** Box face order is +x, -x, +y, -y, +z, -z: the walls on either hand, then top and bottom, then front and back. */
+function wallMaterials(texture: Texture, width: number, depth: number, cap: Material, color: number): Material[] {
+	const longSide = new MeshLambertMaterial({ map: repeated(texture, width, 1), color });
+	const shortSide = new MeshLambertMaterial({ map: repeated(texture, depth, 1), color });
 	return [shortSide, shortSide, cap, cap, longSide, longSide];
 }
 
@@ -59,7 +55,7 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 
 	const timber = new MeshLambertMaterial({ color: TIMBER_COLOR });
 	const doorMaterial = new MeshLambertMaterial({ map: sprites.door.texture });
-	const step = new MeshLambertMaterial({ map: art.ground.cobble[0][0] });
+	const step = new MeshLambertMaterial({ map: repeated(art.ground.cobble, 0.5, 0.15) });
 	// Every window shares one material, so one number lights them all at night.
 	const windowMaterial = new MeshLambertMaterial({
 		map: sprites.window.texture,
@@ -73,6 +69,9 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 	// The gable is drawn in world units, and the wall texture is one unit wide and one storey tall.
 	const gableTexture = repeated(tiles.wallUpper, 1, 1 / STOREY_HEIGHT);
 	const gableMaterial = new MeshLambertMaterial({ map: gableTexture, side: DoubleSide });
+	const fadedGable = new MeshLambertMaterial({ map: gableTexture, side: DoubleSide, color: FADED });
+	// Behind the windows of an empty house it is always dark.
+	const darkWindow = new MeshLambertMaterial({ map: sprites.window.texture, alphaTest: 0.5, color: 0x3a3a3e });
 
 	function createRoof(house: HouseDef, wallWidth: number, wallDepth: number): { roof: Group; height: number } {
 		// Built with the ridge along x, then turned if the house wants its gable to face the camera.
@@ -81,9 +80,10 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 		const height = (span / 2) * Math.tan(ROOF_PITCH);
 		const slopeLength = (span / 2 + EAVES) / Math.cos(ROOF_PITCH);
 
+		const tint = house.vacant === true ? FADED : 0xffffff;
 		const roof = new Group();
 		const tilesTexture = repeated(house.roof === "slate" ? tiles.roofSlate : tiles.roofTerracotta, length, slopeLength);
-		const tilesMaterial = new MeshLambertMaterial({ map: tilesTexture });
+		const tilesMaterial = new MeshLambertMaterial({ map: tilesTexture, color: tint });
 		const slopeGeometry = new BoxGeometry(length, ROOF_THICKNESS, slopeLength);
 		for (const turn of [0, Math.PI]) {
 			// The top face of the box carries the tiles: the image's upper edge lies along the ridge.
@@ -110,7 +110,7 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 		triangle.closePath();
 		const gableGeometry = new ShapeGeometry(triangle);
 		for (const end of [-1, 1]) {
-			const gable = solid(gableGeometry, gableMaterial);
+			const gable = solid(gableGeometry, house.vacant === true ? fadedGable : gableMaterial);
 			gable.rotation.y = (end * Math.PI) / 2;
 			gable.position.x = end * (length / 2 - VERGE);
 			roof.add(gable);
@@ -122,18 +122,20 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 
 	for (const house of houses) {
 		const group = new Group();
-		const corner = tileCenter(house.tx, house.tz);
-		const west = corner.x - 0.5;
-		const front = corner.z - 0.5 + house.depth;
-		// A house stands on its terrace.
-		group.position.set(west + house.width / 2, groundHeight(house.tx, house.tz), front - house.depth / 2);
-		// From here on, positions are relative to the centre of the footprint.
+		// A house stands on its terrace. From here on, positions are relative to the centre of the footprint.
+		group.position.set(
+			house.x - MAP_WIDTH / 2,
+			groundHeight(Math.floor(house.x), Math.floor(house.z)),
+			house.z - MAP_DEPTH / 2,
+		);
+		group.rotation.y = MathUtils.degToRad(house.turn);
+		const tint = house.vacant === true ? FADED : 0xffffff;
 		const frontZ = house.depth / 2;
 		const tileX = (index: number) => -house.width / 2 + index + 0.5;
 
 		const ground = solid(
 			new BoxGeometry(house.width, STOREY_HEIGHT, house.depth),
-			wallMaterials(tiles.wallGround, house.width, house.depth, timber),
+			wallMaterials(tiles.wallGround, house.width, house.depth, timber, tint),
 		);
 		ground.position.y = STOREY_HEIGHT / 2;
 		group.add(ground);
@@ -145,7 +147,7 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 			wallDepth += JETTY * 2;
 			const upper = solid(
 				new BoxGeometry(wallWidth, STOREY_HEIGHT, wallDepth),
-				wallMaterials(tiles.wallUpper, house.width, house.depth, timber),
+				wallMaterials(tiles.wallUpper, house.width, house.depth, timber, tint),
 			);
 			upper.position.y = STOREY_HEIGHT * 1.5;
 			// A beam runs around the house where the upper floor juts out.
@@ -178,7 +180,7 @@ export function createHouses(art: Art, houses: readonly HouseDef[]): Houses {
 		for (let index = 0; index < house.width; index++) {
 			if (Math.abs(index - house.door) % 2 !== 1) continue;
 			for (let storey = 0; storey < house.storeys; storey++) {
-				const pane = new Mesh(windowGeometry, windowMaterial);
+				const pane = new Mesh(windowGeometry, house.vacant === true ? darkWindow : windowMaterial);
 				pane.position.set(
 					tileX(index),
 					storey * STOREY_HEIGHT + 0.85,
