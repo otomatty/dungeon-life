@@ -14,6 +14,8 @@ import { BIOMES, DUNGEON, DUNGEON_TEXT, MOBS, xpToNext, type ItemKind } from "./
 import { DungeonView } from "./dungeon/DungeonView.ts";
 import { Run } from "./dungeon/run.ts";
 import { DungeonStepInput } from "./dungeon/stepInput.ts";
+import { Farm, type JobSpot } from "./farm.ts";
+import { FarmView } from "./farmView.ts";
 import type { Input } from "./input.ts";
 import { DayNight } from "./lighting.ts";
 import {
@@ -31,7 +33,6 @@ import {
 	STANDING_LOOKS,
 	groundHeight,
 	heightAt,
-	isReachableAt,
 } from "./map.ts";
 import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
@@ -52,11 +53,15 @@ const STEP_SPEED = 7.5;
 /** Shortest pause between two turns, so that holding a direction walks at a steady pace. */
 const TURN_SECONDS = 0.14;
 
-interface Interactable {
-	x: number;
-	z: number;
+/** Something the button can do in town. */
+interface Action {
 	label: string;
 	activate(): void;
+}
+
+interface Interactable extends Action {
+	x: number;
+	z: number;
 }
 
 /** Someone in town: their picture, and (for those who stroll about) where they are going. */
@@ -78,6 +83,8 @@ export class Game {
 	private readonly interactables: Interactable[] = [];
 	/** Everything that belongs to the town, hidden while the hero is underground. */
 	private readonly town = new Group();
+	private readonly farm = new Farm();
+	private readonly farmView: FarmView;
 	private readonly dungeon: DungeonView;
 	/** The expedition in progress, or null while in town. */
 	private run: Run | null = null;
@@ -132,7 +139,8 @@ export class Game {
 		this.terrain = createTerrain(art);
 		this.props = createProps(art);
 		this.dayNight = new DayNight(this.scene, touchDevice ? 2048 : 4096);
-		this.town.add(this.terrain.object, this.props.object);
+		this.farmView = new FarmView(art);
+		this.town.add(this.terrain.object, this.farmView.object, this.props.object);
 		this.dungeon = new DungeonView(art);
 		this.dungeon.object.visible = false;
 		this.scene.add(this.town, this.dungeon.object);
@@ -155,6 +163,7 @@ export class Game {
 			this.useItem(item);
 		};
 		ui.setPurse(this.gold);
+		ui.setMaterials(this.farm.materials);
 
 		this.post = createPostProcessing(this.renderer, this.scene, this.camera);
 		this.resize();
@@ -209,7 +218,7 @@ export class Game {
 			const home = tileCenter(npc.tx, npc.tz);
 			actor.setPosition(home.x, home.z, groundHeight(npc.tx, npc.tz));
 			this.town.add(actor.object);
-			this.npcs.push({ actor, wanderer: walks ? new Wanderer(home, npc.wander, random) : null });
+			this.npcs.push({ actor, wanderer: walks ? new Wanderer(home, npc.wander, random, this.farm.blocked) : null });
 			// Whoever strolls about is spoken to where they are now, not where they started.
 			const position = actor.object.position;
 			this.interactables.push({
@@ -250,13 +259,19 @@ export class Game {
 			gold: this.gold,
 			bestFloor: this.bestFloor,
 			clears: this.clears,
+			land: this.farm.draw(),
+			materials: { ...this.farm.materials },
 		};
 	}
 
 	private restore(save: SaveData) {
+		// The land first: the hero may stand on a tile they cleared.
+		this.farm.restore(save.land, save.materials);
+		this.farmView.show(this.farm);
+		this.ui.setMaterials(this.farm.materials);
 		// Ignore a saved position the hero could not have walked to: the map may have changed since.
 		const { x, z } = save.player;
-		if (canStandAt(x, z, PLAYER_RADIUS) && isReachableAt(x, z)) {
+		if (canStandAt(x, z, PLAYER_RADIUS, this.farm.blocked) && this.farm.isReachableAt(x, z)) {
 			this.standInTown(x, z);
 			this.player.facing = save.player.facing;
 			this.snapCamera();
@@ -332,11 +347,12 @@ export class Game {
 			control(TEXT.next);
 			if (action) this.ui.advanceDialogue();
 			this.player.update(deltaSec, false);
+			this.farmView.mark(null);
 		} else {
 			this.movePlayer(deltaSec);
-			const nearby = this.findInteractable();
-			control(nearby?.label ?? null);
-			if (action) nearby?.activate();
+			const todo = this.findAction();
+			control(todo?.label ?? null);
+			if (action) todo?.activate();
 		}
 		this.updateNpcs(deltaSec, !this.ui.dialogueOpen);
 
@@ -375,7 +391,8 @@ export class Game {
 		if (moving) {
 			const position = this.player.object.position;
 			const distance = PLAYER_SPEED * deltaSec;
-			const next = moveWithCollision(position.x, position.z, move.x * distance, move.z * distance, PLAYER_RADIUS);
+			const [dx, dz] = [move.x * distance, move.z * distance];
+			const next = moveWithCollision(position.x, position.z, dx, dz, PLAYER_RADIUS, this.farm.blocked);
 			const blocked = this.npcs.some(({ actor }) => bumpsIntoResident(position, next, actor.object.position));
 			if (!blocked) this.standInTown(next.x, next.z);
 			this.player.facing = facingTowards(move.x, move.z);
@@ -604,6 +621,37 @@ export class Game {
 			outcome === "cleared" ? TEXT.cleared(kept) : outcome === "dead" ? TEXT.dead(kept) : TEXT.escaped(kept),
 		);
 		void this.saves.save(this.snapshot());
+	}
+
+	/**
+	 * What the button does right now: talk to (or use) what the hero looks at, else work on the
+	 * wasteland in front of them, else use whatever is near. Frames the tile to work on.
+	 */
+	private findAction(): Action | null {
+		const { x, z } = this.player.object.position;
+		const nearby = this.findInteractable();
+		const looksAtIt = nearby !== null && facingTowards(nearby.x - x, nearby.z - z) === this.player.facing;
+		const spot = looksAtIt ? null : this.farm.jobAhead(x, z, this.player.facing);
+		this.farmView.mark(spot);
+		if (spot === null) return nearby;
+		return {
+			label: TEXT.jobs[spot.job],
+			activate: () => {
+				this.workOn(spot);
+			},
+		};
+	}
+
+	/** Cuts the weeds on a tile, or takes away what stands there, and says what that yielded. */
+	private workOn(spot: JobSpot) {
+		const material = this.farm.work(spot.tx, spot.tz);
+		if (material === null) return;
+		this.farmView.showTile(this.farm, spot);
+		this.ui.setMaterials(this.farm.materials);
+		const { x, z } = tileCenter(spot.tx, spot.tz);
+		const point = new Vector3(x, groundHeight(spot.tx, spot.tz) + 0.8, z).project(this.camera);
+		const { width, height } = screenSize();
+		this.ui.float(((point.x + 1) / 2) * width, ((1 - point.y) / 2) * height, TEXT.gathered(material), "gain");
 	}
 
 	private findInteractable(): Interactable | null {

@@ -14,7 +14,6 @@ import {
 	HERO_HOUSE,
 	HOUSES,
 	isBlockedAt,
-	isReachableAt,
 	LAMPS,
 	LEVEL_HEIGHT,
 	MAP_DEPTH,
@@ -67,7 +66,9 @@ const doorstepTile = (house: HouseDef): TilePos => {
 	return { tx: Math.floor(x), tz: Math.floor(z) };
 };
 
-const reachable = ({ tx, tz }: TilePos) => isReachableAt(tileCenter(tx, tz).x, tileCenter(tx, tz).z);
+/** Where the hero can walk before they have cleared anything. */
+const REACHED = reachableTiles(TILES, blockedTiles(TILES));
+const reachable = ({ tx, tz }: TilePos) => REACHED[tz]?.[tx] === true;
 
 /** Checks that the hero can walk to everyone and everything, for one way the plants may have grown. */
 function expectEverythingInReach(tiles: readonly (readonly Tile[])[]) {
@@ -257,7 +258,6 @@ describe("where the hero can walk", () => {
 		}
 		for (const spot of tilesOf("stairs")) expect(reachable(spot), `stairs at ${spot.tx},${spot.tz}`).toBe(spot.tx < 60);
 		for (const spot of tilesOf("wild")) expect(reachable(spot), `wasteland at ${spot.tx},${spot.tz}`).toBe(false);
-		expect(isReachableAt(MAP_WIDTH, 0)).toBe(false);
 	});
 
 	it("grows to the whole farm and the hill for the windmill once the wasteland is cleared", () => {

@@ -13,6 +13,8 @@ const deviceSave: SaveData = {
 	gold: 12,
 	bestFloor: 1,
 	clears: 0,
+	land: ["", "..oc"],
+	materials: { grass: 2, stone: 0, wood: 0 },
 };
 
 function storageFor(entries: Record<string, string> = {}): SaveStorage {

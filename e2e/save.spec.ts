@@ -6,6 +6,10 @@ import { LOCAL_SAVE_KEY, makeSave, openGame, readSpot, ui, waitForLoaded, waitUn
 
 const BESIDE_CAMPFIRE = { tx: CAMPFIRE.tx, tz: CAMPFIRE.tz + 1 };
 
+/** 道の南の (48, 25) だけを開いた土地。 */
+const OPENED = { tx: 48, tz: 25 };
+const OPENED_LAND = [...Array.from({ length: OPENED.tz }, () => ""), `${".".repeat(OPENED.tx)}o`];
+
 type GamePage = Parameters<typeof openGame>[0];
 
 /** 右へ少し歩いて止まり、最初の位置と違う場所に立つ。止まった位置を返す。 */
@@ -28,7 +32,8 @@ async function restAtCampfire(page: GamePage): Promise<void> {
 }
 
 test("resting at the campfire saves, and a reload continues from the saved spot", async ({ page }) => {
-	await openGame(page, { save: makeSave(BESIDE_CAMPFIRE, { gold: 777 }) });
+	const cleared = { land: OPENED_LAND, materials: { grass: 12, stone: 3, wood: 0 } };
+	await openGame(page, { save: makeSave(BESIDE_CAMPFIRE, { gold: 777, ...cleared }) });
 	const spot = await walkAside(page);
 	await restAtCampfire(page);
 	await expect(ui.toast(page)).toHaveText("旅の記録を残しました");
@@ -41,6 +46,8 @@ test("resting at the campfire saves, and a reload continues from the saved spot"
 	await waitForLoaded(page);
 	expect(await readSpot(page)).toEqual(spot);
 	await expect(ui.gold(page)).toContainText("777");
+	await expect(ui.material(page, "grass")).toHaveText("12");
+	await expect(ui.material(page, "stone")).toHaveText("3");
 	await expect(ui.promptMain(page)).toContainText("休む");
 });
 
@@ -62,6 +69,14 @@ test("when the server cannot be reached, the copy on the device brings the hero 
 	await waitForLoaded(page);
 	expect(await readSpot(page)).toEqual(spot);
 	await expect(ui.gold(page)).toContainText("555");
+});
+
+test("a hero saved on land they had opened stands there again", async ({ page }) => {
+	await openGame(page, { save: makeSave(OPENED, { land: OPENED_LAND, materials: { grass: 1, stone: 1, wood: 0 } }) });
+	await expect(ui.material(page, "stone")).toHaveText("1");
+	const spot = await readSpot(page);
+	expect(spot.x).toBeCloseTo(tileCenter(OPENED.tx, OPENED.tz).x);
+	expect(spot.z).toBeCloseTo(tileCenter(OPENED.tx, OPENED.tz).z);
 });
 
 test("a hero saved where nobody can walk to any more starts at the empty house", async ({ page }) => {

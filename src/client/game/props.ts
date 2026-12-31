@@ -5,16 +5,12 @@ import {
 	Color,
 	DoubleSide,
 	Group,
-	InstancedMesh,
-	Matrix4,
 	Mesh,
 	MeshBasicMaterial,
 	PlaneGeometry,
 	PointLight,
 	Points,
 	PointsMaterial,
-	Quaternion,
-	Vector3,
 } from "three";
 import type { Art, SpriteArt } from "./art.ts";
 import { createHouses } from "./houses.ts";
@@ -34,7 +30,8 @@ import {
 	TILES,
 	tileCenter,
 } from "./map.ts";
-import { createSpriteGeometry, createSpriteMaterials, type SpriteMaterials } from "./spriteMesh.ts";
+import { SpriteBatch } from "./spriteBatch.ts";
+import { createSpriteGeometry, createSpriteMaterials } from "./spriteMesh.ts";
 import { createRandom } from "./random.ts";
 
 const WARM_LIGHT = 0xffb060;
@@ -43,39 +40,6 @@ export interface Props {
 	object: Group;
 	/** night: 0 = full day, 1 = full night. */
 	update(deltaSec: number, elapsedSec: number, night: number): void;
-}
-
-/**
- * Collects every standing sprite in the scene and draws all copies of the same picture in one
- * go (an InstancedMesh), so a whole forest costs no more than a single tree.
- */
-class SpriteBatch {
-	private readonly spots = new Map<SpriteArt, Matrix4[]>();
-	private readonly upright = new Quaternion();
-
-	add(art: SpriteArt, x: number, z: number, y = 0, scale = 1) {
-		const matrix = new Matrix4().compose(new Vector3(x, y, z), this.upright, new Vector3(scale, scale, 1));
-		const spots = this.spots.get(art);
-		if (spots === undefined) this.spots.set(art, [matrix]);
-		else spots.push(matrix);
-	}
-
-	/** Builds the meshes. `materialsFor` lets a caller supply special materials for one picture. */
-	build(materialsFor: (art: SpriteArt) => SpriteMaterials = (art) => createSpriteMaterials(art.texture)): Group {
-		const group = new Group();
-		for (const [art, spots] of this.spots) {
-			const materials = materialsFor(art);
-			const mesh = new InstancedMesh(createSpriteGeometry(art.width, art.height), materials.material, spots.length);
-			spots.forEach((matrix, index) => {
-				mesh.setMatrixAt(index, matrix);
-			});
-			mesh.customDepthMaterial = materials.depthMaterial;
-			mesh.castShadow = true;
-			mesh.receiveShadow = true;
-			group.add(mesh);
-		}
-		return group;
-	}
 }
 
 export function createProps(art: Art): Props {
@@ -95,6 +59,8 @@ export function createProps(art: Art): Props {
 
 	TILES.forEach((row, tz) => {
 		row.forEach((tile, tx) => {
+			// What grows in the wasteland goes away as the hero clears it, so farmView.ts draws it.
+			if (tile.ground === "wild") return;
 			const { x, z } = tileCenter(tx, tz);
 			const y = tile.height;
 			switch (tile.deco) {
@@ -117,16 +83,9 @@ export function createProps(art: Art): Props {
 					break;
 				case "weeds":
 				case "bramble":
-					// The wasteland is overgrown: two plants to a tile leave no gap to slip through.
-					for (const [dx, dz] of [
-						[-0.22, -0.2],
-						[0.22, 0.2],
-					] as const)
-						batch.add(sprites[tile.deco], x + dx + jitter(0.2), z + dz + jitter(0.2), y, 0.85 + random() * 0.35);
-					break;
 				case "stump":
 				case "deadTree":
-					batch.add(sprites[tile.deco], x + jitter(0.3), z + jitter(0.3), y);
+					// These grow only in the wasteland.
 					break;
 				case null:
 					// Tufts of long grass sprinkled over the open meadow.

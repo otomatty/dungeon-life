@@ -1,5 +1,6 @@
 // In-game text. Kept apart from the game logic so it is easy to edit or translate.
 
+import type { Material } from "../../shared/save.ts";
 import type { CameraSettings, Orientation } from "./camera.ts";
 
 export interface Conversation {
@@ -18,7 +19,11 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 	},
 	chief: {
 		speaker: "村長",
-		lines: ["この村は、北の崖に守られて百年になる。", "川の東には、去った者の空き家がある。まわりは荒れ地のままじゃ。"],
+		lines: [
+			"この村は、北の崖に守られて百年になる。",
+			"川の東には、去った者の空き家がある。まわりは荒れ地のままじゃ。",
+			"荒れ地のきわに立って、草を刈り、岩や切り株をどけてみなされ。少しずつ土地が開ける。",
+		],
 	},
 	merchant: {
 		speaker: "商人",
@@ -61,6 +66,9 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 	},
 };
 
+/** What the hero gathers while clearing the wasteland. */
+export const MATERIAL_NAMES: Readonly<Record<Material, string>> = { grass: "草", stone: "石", wood: "木" };
+
 export const TEXT = {
 	startupError: "ゲームを開始できませんでした。ページを読み込み直すか、別のブラウザでお試しください。",
 	townName: "崖のふもとの村",
@@ -77,6 +85,9 @@ export const TEXT = {
 	talk: "話す",
 	next: "次へ",
 	rest: "休む",
+	/** What the hero does to the wasteland in front of them. */
+	jobs: { cut: "刈る", remove: "どける" },
+	gathered: (material: Material) => `${MATERIAL_NAMES[material]} +1`,
 	toNight: "夜にする",
 	toDay: "昼にする",
 	savedToServer: "旅の記録を残しました",

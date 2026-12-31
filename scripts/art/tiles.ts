@@ -1,12 +1,14 @@
 // Ground, wall and roof textures. Every tile is 32 pixels per world unit and repeats seamlessly.
 
-import { clampedAt as at, hash, hex, Img, noise, ramp, random, shade, type Ramp, type Rgb } from "./pixels.ts";
+import { clampedAt as at, hash, hex, Img, mix, noise, ramp, random, shade, type Ramp, type Rgb } from "./pixels.ts";
 
 export const TILE = 32;
 
 const GRASS = ramp("#2c5a2b", "#3b7433", "#4d8d3a", "#63a444", "#7dba52");
 const FALLS = ramp("#3d7fa3", "#6aa9c4", "#9ccbdc", "#cbe6ee", "#f2fafb");
 const STUBBLE = ramp("#3f3d20", "#55502a", "#6d6535", "#867a43", "#a39455");
+/** Close to the greens of the kit's meadow, which the cleared land lies next to. */
+const TURF = ramp("#46601c", "#53701f", "#5d7c20", "#66841f", "#73912a");
 const DIRT = ramp("#5f4129", "#765335", "#8c6644", "#a27b57", "#b8926c");
 const COBBLE = ramp("#4a4741", "#66625a", "#837e72", "#9f998a", "#bab4a3");
 const ROCK = ramp("#34363e", "#4a4d57", "#636671", "#7d808b", "#989ba5");
@@ -91,6 +93,42 @@ export function wild(seed: number): Img {
 		for (let k = 0; k < height; k++) img.wrap(x, y - k, at(STUBBLE, k === height - 1 ? 4 : 3));
 		img.wrap(x + 1, y, at(STUBBLE, 0));
 	}
+	return img;
+}
+
+/** The same ground once the weeds are gone: short turf with bare, worked earth showing through. */
+export function cleared(seed: number): Img {
+	const img = new Img(TILE, TILE);
+	const rand = random(seed);
+	img.each((x, y) => {
+		const bare = noise(x, y, TILE, seed + 7);
+		const light = 0.2 + noise(x, y, TILE, seed) * 0.6;
+		const turf = shade(TURF, light, x, y, 0.8);
+		// The earth only shines through: strong patches would betray that every tile has the same picture.
+		return bare > 0.58 ? mix(turf, shade(DIRT, light * 0.8, x, y, 0.8), 0.45) : turf;
+	});
+	// The stubble the sickle leaves.
+	for (let i = 0; i < 14; i++) {
+		const x = Math.floor(rand() * TILE);
+		const y = Math.floor(rand() * TILE);
+		img.wrap(x, y, at(TURF, 4));
+		img.wrap(x, y + 1, at(TURF, 0));
+	}
+	return img;
+}
+
+/** Four corners that frame one tile, lying on the ground. */
+export function tileMark(): Img {
+	const img = new Img(TILE, TILE);
+	const arm = 8;
+	const frame = (inset: number, width: number, color: Rgb) => {
+		const far = TILE - inset - width;
+		const length = arm - inset;
+		for (const x of [inset, TILE - inset - length]) for (const y of [inset, far]) img.rect(x, y, length, width, color);
+		for (const x of [inset, far]) for (const y of [inset, TILE - inset - length]) img.rect(x, y, width, length, color);
+	};
+	frame(0, 4, hex("#3a2a14"));
+	frame(1, 2, hex("#fff3c4"));
 	return img;
 }
 
