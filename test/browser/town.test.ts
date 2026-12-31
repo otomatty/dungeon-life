@@ -68,6 +68,22 @@ function windowGlow(root: Object3D): number[] {
 	return found;
 }
 
+/** すべての材質のうち、いちばん強く自分で光っているものの明るさ。光る絵があるかどうかでは選ばない。 */
+function strongestLight(root: Object3D): number {
+	let strongest = 0;
+	root.traverse((child) => {
+		if (!(child instanceof Mesh)) return;
+		const own: unknown = child.material;
+		const materials: readonly unknown[] = Array.isArray(own) ? own : [own];
+		for (const material of materials) {
+			if (!(material instanceof MeshLambertMaterial)) continue;
+			const { r, g, b } = material.emissive;
+			strongest = Math.max(strongest, Math.max(r, g, b) * material.emissiveIntensity);
+		}
+	});
+	return strongest;
+}
+
 /** まとめて描かれる絵それぞれの、コピーの数。 */
 function batchSizes(root: Object3D): number[] {
 	const sizes: number[] = [];
@@ -173,9 +189,13 @@ describe("the houses", () => {
 	it("show no light in a house where nobody lives", () => {
 		const vacant = HOUSES.filter((house) => house.vacant === true);
 		expect(vacant).toHaveLength(1);
-		const houses = createHouses(loadedArt, vacant);
-		houses.update(1);
-		expect(windowGlow(houses.object)).toEqual([]);
+		const empty = createHouses(loadedArt, vacant);
+		empty.update(1);
+		expect(strongestLight(empty.object)).toBe(0);
+		// 人の住む家は、同じ調べ方で光って見える。
+		const lived = createHouses(loadedArt, HOUSES);
+		lived.update(1);
+		expect(strongestLight(lived.object)).toBeGreaterThan(0);
 	});
 });
 
