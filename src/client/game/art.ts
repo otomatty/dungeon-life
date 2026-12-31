@@ -95,7 +95,7 @@ import kitWalkYoungManUrl from "../assets/kit/walk-young-man.png";
 import kitWalkYoungWomanUrl from "../assets/kit/walk-young-woman.png";
 import kitWaterUrl from "../assets/kit/water.png";
 import kitWellUrl from "../assets/kit/well.png";
-import type { Material } from "../../shared/save.ts";
+import type { Material } from "./farm.ts";
 import type { Biome, ItemKind, MobKind } from "./dungeon/content.ts";
 import type { NpcLook } from "./map.ts";
 import { softTexture, spriteTexture, tileTexture } from "./texture.ts";

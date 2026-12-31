@@ -1,5 +1,5 @@
 import { Group, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
-import { SAVE_VERSION, type SaveData } from "../../shared/save.ts";
+import type { SaveData } from "../../shared/save.ts";
 import type { SaveClient } from "../save/SaveClient.ts";
 import { screenSize } from "../screen.ts";
 import type { Ui } from "../ui.ts";
@@ -8,6 +8,7 @@ import { facingTowards, Wanderer } from "./wander.ts";
 import { Actor } from "./Actor.ts";
 import type { Art } from "./art.ts";
 import { cameraOffset, DEFAULT_CAMERA, DUNGEON_CAMERA, type CameraSettings, type Orientation } from "./camera.ts";
+import { MINUTE_OF, timeOfDayAt } from "./clock.ts";
 import { CONVERSATIONS, TEXT } from "./content.ts";
 import { AutoPlay, autoModeFor, type AutoStopReason } from "./dungeon/auto.ts";
 import { BIOMES, DUNGEON, DUNGEON_TEXT, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
@@ -28,12 +29,14 @@ import {
 	moveWithCollision,
 	NPCS,
 	PLAYER_START,
+	plantValley,
 	SCENERY_MARGIN,
 	tileCenter,
 	STANDING_LOOKS,
 	groundHeight,
 	heightAt,
 } from "./map.ts";
+import { newGame } from "./newGame.ts";
 import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
 import { createTerrain, type Terrain } from "./terrain.ts";
@@ -50,6 +53,8 @@ const FOCUS_LEAD = 2;
 const VIEW_SPREAD = 1.8;
 /** In a dungeon the hero glides from tile to tile at this speed, in tiles per second. */
 const STEP_SPEED = 7.5;
+/** In the village the game saves by itself this often. */
+const AUTOSAVE_MS = 60_000;
 /** Shortest pause between two turns, so that holding a direction walks at a steady pace. */
 const TURN_SECONDS = 0.14;
 
@@ -83,7 +88,7 @@ export class Game {
 	private readonly interactables: Interactable[] = [];
 	/** Everything that belongs to the town, hidden while the hero is underground. */
 	private readonly town = new Group();
-	private readonly farm = new Farm();
+	private readonly farm: Farm;
 	private readonly farmView: FarmView;
 	private readonly dungeon: DungeonView;
 	/** The expedition in progress, or null while in town. */
@@ -95,9 +100,11 @@ export class Game {
 	private targetId: number | null = null;
 	/** Where the hero stood in town before going underground. */
 	private readonly townSpot = { x: PLAYER_START.x, z: PLAYER_START.z };
-	private gold = 0;
-	private bestFloor = 0;
-	private clears = 0;
+	/** The save the game went on from, or the start of a new game. What the game has no use for yet stays as it is. */
+	private readonly origin: SaveData;
+	private readonly items: Record<string, number>;
+	private readonly record: { bestFloor: number; clears: number };
+	private gold: number;
 
 	private readonly cameraTarget = new Vector3();
 	private readonly cameraGoal = new Vector3();
@@ -112,7 +119,9 @@ export class Game {
 	private cameraMaxX = 0;
 	private cameraMaxZ = 0;
 	private elapsedSec = 0;
-	private playTimeSec = 0;
+	/** What the clock of the village shows, in minutes from midnight. */
+	private minute: number;
+	private playTimeSec: number;
 	private lastFrameMs = 0;
 
 	constructor(
@@ -121,7 +130,17 @@ export class Game {
 		private readonly ui: Ui,
 		private readonly input: Input,
 		private readonly saves: SaveClient,
+		private readonly save: SaveData | null,
 	) {
+		this.origin = save ?? newGame(Math.floor(Math.random() * 0x7fffffff));
+		this.items = { ...this.origin.items };
+		this.record = { bestFloor: 0, clears: 0, ...this.origin.dungeons[DUNGEON.id] };
+		this.gold = this.origin.gold;
+		this.minute = this.origin.time.minute;
+		this.playTimeSec = this.origin.playTimeSec;
+		const valley = plantValley(this.origin.seed);
+		this.farm = new Farm(valley);
+
 		// Anti-aliasing and the default depth buffer are off: the post-processing pipeline renders
 		// into its own buffers, and pixel art should stay crisp.
 		this.renderer = new WebGLRenderer({
@@ -137,9 +156,9 @@ export class Game {
 		this.renderer.shadowMap.type = PCFShadowMap;
 
 		this.terrain = createTerrain(art);
-		this.props = createProps(art);
+		this.props = createProps(art, valley);
 		this.dayNight = new DayNight(this.scene, touchDevice ? 2048 : 4096);
-		this.farmView = new FarmView(art);
+		this.farmView = new FarmView(art, valley);
 		this.town.add(this.terrain.object, this.farmView.object, this.props.object);
 		this.dungeon = new DungeonView(art);
 		this.dungeon.object.visible = false;
@@ -147,7 +166,9 @@ export class Game {
 
 		this.player = new Actor(art.hero);
 		ui.setIcons(art.icons);
-		this.standInTown(PLAYER_START.x, PLAYER_START.z);
+		this.farm.restore(this.origin.land.ground);
+		this.farmView.show(this.farm);
+		this.returnToSpot();
 		this.scene.add(this.player.object);
 		this.addNpcs();
 		this.addCampfire();
@@ -163,7 +184,7 @@ export class Game {
 			this.useItem(item);
 		};
 		ui.setPurse(this.gold);
-		ui.setMaterials(this.farm.materials);
+		ui.setMaterials(this.items);
 
 		this.post = createPostProcessing(this.renderer, this.scene, this.camera);
 		this.resize();
@@ -173,10 +194,10 @@ export class Game {
 		this.snapCamera();
 
 		ui.timeButton.addEventListener("click", () => {
-			this.dayNight.setTimeOfDay(this.dayNight.timeOfDay === "day" ? "night" : "day");
-			this.refreshTimeLabel();
+			this.minute = MINUTE_OF[this.dayNight.timeOfDay === "day" ? "night" : "day"];
+			this.showTime();
 		});
-		this.refreshTimeLabel();
+		this.showTime(true);
 		ui.setControls({ main: null, second: null });
 	}
 
@@ -199,11 +220,18 @@ export class Game {
 		if (orientation === this.orientation) this.resize();
 	}
 
-	/** Restores the last save, if there is one, and starts the frame loop. */
-	async start() {
-		const save = await this.saves.load();
-		if (save !== null) this.restore(save);
+	/** Starts the frame loop, and saves the game from time to time. */
+	start() {
 		this.ui.hideLoading();
+		if (this.save !== null) this.ui.toast(TEXT.loaded);
+		const saveQuietly = () => void this.saves.save(this.snapshot());
+		// Nothing tells the game that the page is about to be closed, on a phone least of all, so it saves whenever the page is left.
+		document.addEventListener("visibilitychange", () => {
+			if (document.visibilityState === "hidden") saveQuietly();
+		});
+		window.setInterval(() => {
+			if (this.run === null && document.visibilityState === "visible") saveQuietly();
+		}, AUTOSAVE_MS);
 		this.lastFrameMs = performance.now();
 		requestAnimationFrame(this.frame);
 	}
@@ -252,41 +280,29 @@ export class Game {
 		// Underground, the position that matters is the one the hero will return to.
 		const { x, z } = this.run === null ? this.player.object.position : this.townSpot;
 		return {
-			version: SAVE_VERSION,
-			player: { x, z, facing: this.player.facing },
-			timeOfDay: this.dayNight.timeOfDay,
+			...this.origin,
+			time: { ...this.origin.time, minute: this.minute },
 			playTimeSec: Math.round(this.playTimeSec),
+			player: { x, z, facing: this.player.facing },
 			gold: this.gold,
-			bestFloor: this.bestFloor,
-			clears: this.clears,
-			land: this.farm.draw(),
-			materials: { ...this.farm.materials },
+			items: { ...this.items },
+			land: { ...this.origin.land, ground: this.farm.draw() },
+			dungeons: { ...this.origin.dungeons, [DUNGEON.id]: { ...this.record } },
 		};
 	}
 
-	private restore(save: SaveData) {
-		// The land first: the hero may stand on a tile they cleared.
-		this.farm.restore(save.land, save.materials);
-		this.farmView.show(this.farm);
-		this.ui.setMaterials(this.farm.materials);
-		// Ignore a saved position the hero could not have walked to: the map may have changed since.
-		const { x, z } = save.player;
-		if (canStandAt(x, z, PLAYER_RADIUS, this.farm.blocked) && this.farm.isReachableAt(x, z)) {
-			this.standInTown(x, z);
-			this.player.facing = save.player.facing;
-			this.snapCamera();
-		}
-		this.dayNight.setTimeOfDay(save.timeOfDay, true);
-		this.playTimeSec = save.playTimeSec;
-		this.gold = save.gold;
-		this.bestFloor = save.bestFloor;
-		this.clears = save.clears;
-		this.ui.setPurse(this.gold);
-		this.refreshTimeLabel();
-		this.ui.toast(TEXT.loaded);
+	/** Puts the hero where they were, or in front of their house if they could not have walked there: the map may have changed since. */
+	private returnToSpot() {
+		const { x, z, facing } = this.origin.player;
+		const reachable = canStandAt(x, z, PLAYER_RADIUS, this.farm.blocked) && this.farm.isReachableAt(x, z);
+		if (reachable) this.standInTown(x, z);
+		else this.standInTown(PLAYER_START.x, PLAYER_START.z);
+		if (reachable) this.player.facing = facing;
 	}
 
-	private refreshTimeLabel() {
+	/** Lights the village as the clock says. `immediate`: at once, not little by little. */
+	private showTime(immediate = false) {
+		this.dayNight.setTimeOfDay(timeOfDayAt(this.minute), immediate);
 		this.ui.setTimeLabel(this.dayNight.timeOfDay === "day" ? TEXT.toNight : TEXT.toDay);
 	}
 
@@ -594,7 +610,7 @@ export class Game {
 				);
 			}
 		}
-		this.bestFloor = Math.max(this.bestFloor, run.floor);
+		this.record.bestFloor = Math.max(this.record.bestFloor, run.floor);
 		this.dungeon.sync(run);
 		this.refreshStatus(run);
 		if (run.outcome !== null) this.leaveDungeon(run);
@@ -606,7 +622,7 @@ export class Game {
 		const { outcome } = run;
 		const kept = outcome === "dead" ? Math.floor(run.hero.gold / 2) : run.hero.gold;
 		this.gold += kept;
-		if (outcome === "cleared") this.clears++;
+		if (outcome === "cleared") this.record.clears++;
 		this.run = null;
 		this.town.visible = true;
 		this.dungeon.object.visible = false;
@@ -647,7 +663,8 @@ export class Game {
 		const material = this.farm.work(spot.tx, spot.tz);
 		if (material === null) return;
 		this.farmView.showTile(this.farm, spot);
-		this.ui.setMaterials(this.farm.materials);
+		this.items[material] = (this.items[material] ?? 0) + 1;
+		this.ui.setMaterials(this.items);
 		const { x, z } = tileCenter(spot.tx, spot.tz);
 		const point = new Vector3(x, groundHeight(spot.tx, spot.tz) + 0.8, z).project(this.camera);
 		const { width, height } = screenSize();

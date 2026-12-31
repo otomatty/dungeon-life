@@ -15,6 +15,7 @@ import {
 	HOUSES,
 	isBlockedAt,
 	LAMPS,
+	LAND,
 	LEVEL_HEIGHT,
 	MAP_DEPTH,
 	MAP_WIDTH,
@@ -30,14 +31,15 @@ import {
 	sceneryAt,
 	STEP_HEIGHT,
 	tileCenter,
-	TILES,
 	type Ground,
 	type Tile,
 	type TilePos,
+	type Valley,
 } from "../src/client/game/map.ts";
 import { GROUND_DRAWING, LEVEL_DRAWING } from "../src/client/game/valley.ts";
 import { forEachSeed } from "./seeds.ts";
 import { bodyAt, hiddenShare, tallPlants } from "./sight.ts";
+import { BLOCKED, VALLEY } from "./valley.ts";
 
 const RADIUS = 0.28;
 const SIDES = [
@@ -50,7 +52,7 @@ const SIDES = [
 /** Walks in a straight line in small steps, as the game does frame by frame. */
 function walk(from: { x: number; z: number }, dx: number, dz: number, steps: number): { x: number; z: number } {
 	let spot = from;
-	for (let i = 0; i < steps; i++) spot = moveWithCollision(spot.x, spot.z, dx, dz, RADIUS);
+	for (let i = 0; i < steps; i++) spot = moveWithCollision(spot.x, spot.z, dx, dz, RADIUS, BLOCKED);
 	return spot;
 }
 
@@ -59,7 +61,7 @@ const levelAt = (tx: number, tz: number) => Math.round(groundHeight(tx, tz) / LE
 
 /** Every tile of the valley that lies on one of these kinds of ground. */
 const tilesOf = (...kinds: readonly Ground[]): TilePos[] =>
-	TILES.flatMap((row, tz) => row.flatMap((tile, tx) => (kinds.includes(tile.ground) ? [{ tx, tz }] : [])));
+	LAND.flatMap((row, tz) => row.flatMap((tile, tx) => (kinds.includes(tile.ground) ? [{ tx, tz }] : [])));
 
 const doorstepTile = (house: HouseDef): TilePos => {
 	const { x, z } = doorstepOf(house);
@@ -67,11 +69,11 @@ const doorstepTile = (house: HouseDef): TilePos => {
 };
 
 /** Where the hero can walk before they have cleared anything. */
-const REACHED = reachableTiles(TILES, blockedTiles(TILES));
+const REACHED = reachableTiles(VALLEY, BLOCKED);
 const reachable = ({ tx, tz }: TilePos) => REACHED[tz]?.[tx] === true;
 
 /** Checks that the hero can walk to everyone and everything, for one way the plants may have grown. */
-function expectEverythingInReach(tiles: readonly (readonly Tile[])[]) {
+function expectEverythingInReach(tiles: Valley) {
 	const reached = reachableTiles(tiles, blockedTiles(tiles));
 	const beside = ({ tx, tz }: TilePos) => SIDES.some(([dx, dz]) => reached[tz + dz]?.[tx + dx] === true);
 	for (const npc of NPCS) expect(beside(npc), npc.id).toBe(true);
@@ -130,7 +132,7 @@ describe("the land", () => {
 	it("keeps the river below its banks", () => {
 		for (const { tx, tz } of tilesOf("water", "planks")) {
 			for (const [dx, dz] of SIDES) {
-				const bank = TILES[tz + dz]?.[tx + dx];
+				const bank = LAND[tz + dz]?.[tx + dx];
 				if (bank === undefined || bank.ground === "water" || bank.ground === "planks") continue;
 				expect(bank.height, `bank at ${tx + dx},${tz + dz}`).toBeGreaterThanOrEqual(groundHeight(tx, tz));
 			}
@@ -138,7 +140,7 @@ describe("the land", () => {
 	});
 
 	it("lets the river only ever fall towards the lake, one step beside the place for the water mill", () => {
-		const levels = TILES.map((row, tz) => {
+		const levels = LAND.map((row, tz) => {
 			const tx = row.findIndex((tile) => tile.ground === "water" || (tile.ground === "planks" && tz < 30));
 			return tx === -1 ? null : levelAt(tx, tz);
 		}).filter((level) => level !== null);
@@ -152,11 +154,11 @@ describe("the land", () => {
 		const stairs = tilesOf("stairs");
 		expect(stairs.length).toBeGreaterThan(20);
 		for (const { tx, tz } of stairs) {
-			const climbs = TILES[tz]?.[tx]?.climbs ?? null;
+			const climbs = LAND[tz]?.[tx]?.climbs ?? null;
 			expect(climbs, `stairs at ${tx},${tz}`).not.toBeNull();
 			const [dx, dz] = ways[climbs ?? "north"];
 			expect(levelAt(tx + dx, tz + dz), `top of ${tx},${tz}`).toBe(levelAt(tx, tz) + 1);
-			const foot = TILES[tz - dz]?.[tx - dx];
+			const foot = LAND[tz - dz]?.[tx - dx];
 			// Below a flight there is level ground, or the top of the next flight down.
 			const step = foot?.climbs === climbs ? 1 : 0;
 			expect(levelAt(tx - dx, tz - dz) + step, `foot of ${tx},${tz}`).toBe(levelAt(tx, tz));
@@ -164,10 +166,10 @@ describe("the land", () => {
 	});
 
 	it("goes on past its edges as it was there, for the view only", () => {
-		expect(sceneryAt(3, 5)).toBe(TILES[5]?.[3]);
-		expect(sceneryAt(-SCENERY_MARGIN, 23)).toBe(TILES[23]?.[0]);
-		expect(sceneryAt(MAP_WIDTH + 5, MAP_DEPTH + 5)).toBe(TILES[MAP_DEPTH - 1]?.[MAP_WIDTH - 1]);
-		expect(isBlockedAt(tileCenter(MAP_WIDTH, 23).x, tileCenter(MAP_WIDTH, 23).z)).toBe(true);
+		expect(sceneryAt(3, 5)).toBe(LAND[5]?.[3]);
+		expect(sceneryAt(-SCENERY_MARGIN, 23)).toBe(LAND[23]?.[0]);
+		expect(sceneryAt(MAP_WIDTH + 5, MAP_DEPTH + 5)).toBe(LAND[MAP_DEPTH - 1]?.[MAP_WIDTH - 1]);
+		expect(isBlockedAt(tileCenter(MAP_WIDTH, 23).x, tileCenter(MAP_WIDTH, 23).z, BLOCKED)).toBe(true);
 	});
 });
 
@@ -175,7 +177,7 @@ describe("what stands in the valley", () => {
 	it("is on open ground, with a tile of its own", () => {
 		const still = [...LAMPS, ...PROPS, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
 		for (const { tx, tz } of still) {
-			const tile = TILES[tz]?.[tx];
+			const tile = VALLEY[tz]?.[tx];
 			expect(["grass", "path", "stone", "planks"], `tile ${tx},${tz}`).toContain(tile?.ground);
 			expect(tile?.deco, `tile ${tx},${tz}`).toBeNull();
 		}
@@ -194,9 +196,9 @@ describe("what stands in the valley", () => {
 		for (const house of HOUSES) {
 			const level = levelAt(Math.floor(house.x), Math.floor(house.z));
 			for (const { tx, tz } of coveredTiles(house)) {
-				expect(["grass", "wild"], `tile ${tx},${tz}`).toContain(TILES[tz]?.[tx]?.ground);
+				expect(["grass", "wild"], `tile ${tx},${tz}`).toContain(LAND[tz]?.[tx]?.ground);
 				expect(levelAt(tx, tz), `tile ${tx},${tz}`).toBe(level);
-				expect(TILES[tz]?.[tx]?.deco, `tile ${tx},${tz}`).toBeNull();
+				expect(VALLEY[tz]?.[tx]?.deco, `tile ${tx},${tz}`).toBeNull();
 			}
 			expect(Math.abs(house.turn)).toBeLessThanOrEqual(33);
 		}
@@ -207,7 +209,7 @@ describe("what stands in the valley", () => {
 	});
 
 	it("starts the player somewhere walkable, at the door of the empty house", () => {
-		expect(canStandAt(PLAYER_START.x, PLAYER_START.z, RADIUS)).toBe(true);
+		expect(canStandAt(PLAYER_START.x, PLAYER_START.z, RADIUS, BLOCKED)).toBe(true);
 		const door = doorstepOf(HERO_HOUSE);
 		const start = { x: PLAYER_START.x + MAP_WIDTH / 2, z: PLAYER_START.z + MAP_DEPTH / 2 };
 		expect(Math.hypot(start.x - door.x, start.z - door.z)).toBeLessThan(2);
@@ -238,8 +240,8 @@ describe("the plants", () => {
 	it("overgrow the wasteland completely, except where the empty house stands", () => {
 		const house = new Set([...coveredTiles(HERO_HOUSE), doorstepTile(HERO_HOUSE)].map(({ tx, tz }) => `${tx},${tz}`));
 		const wild = tilesOf("wild").filter(({ tx, tz }) => !house.has(`${tx},${tz}`));
-		for (const { tx, tz } of wild) expect(TILES[tz]?.[tx]?.deco, `tile ${tx},${tz}`).not.toBeNull();
-		const kinds = new Set(wild.map(({ tx, tz }) => TILES[tz]?.[tx]?.deco));
+		for (const { tx, tz } of wild) expect(VALLEY[tz]?.[tx]?.deco, `tile ${tx},${tz}`).not.toBeNull();
+		const kinds = new Set(wild.map(({ tx, tz }) => VALLEY[tz]?.[tx]?.deco));
 		for (const kind of ["bramble", "weeds", "stump", "rock", "deadTree"] as const) expect(kinds).toContain(kind);
 	});
 });
@@ -247,7 +249,7 @@ describe("the plants", () => {
 describe("where the hero can walk", () => {
 	it("is to everyone and everything", () => {
 		expect(() => {
-			expectEverythingInReach(TILES);
+			expectEverythingInReach(VALLEY);
 		}).not.toThrow();
 	});
 
@@ -261,7 +263,7 @@ describe("where the hero can walk", () => {
 	});
 
 	it("grows to the whole farm and the hill for the windmill once the wasteland is cleared", () => {
-		const cleared = TILES.map((row) =>
+		const cleared = VALLEY.map((row) =>
 			row.map((tile): Tile => (tile.ground === "wild" ? { ...tile, ground: "grass", deco: null } : tile)),
 		);
 		const reached = reachableTiles(cleared, blockedTiles(cleared));
@@ -279,7 +281,7 @@ describe("where the hero can walk", () => {
 			for (let x = house.x - 3; x <= house.x + 3; x += 0.1) {
 				for (let z = house.z - 3; z <= house.z + 3; z += 0.1) {
 					const spot = { x: x - MAP_WIDTH / 2, z: z - MAP_DEPTH / 2 };
-					if (!canStandAt(spot.x, spot.z, RADIUS) || heightAt(spot.x, spot.z) !== level) continue;
+					if (!canStandAt(spot.x, spot.z, RADIUS, BLOCKED) || heightAt(spot.x, spot.z) !== level) continue;
 					expect(isInside(house, x, z), `${x},${z}`).toBe(false);
 				}
 			}
@@ -310,8 +312,7 @@ describe("what the camera sees", () => {
 			expect(hiddenShare(bodyAt(x, z)), `door of the house at ${house.x},${house.z}`).toBeLessThanOrEqual(0.5);
 		}
 		for (const npc of NPCS) {
-			const body = bodyAt(npc.tx + 0.5, npc.tz + 0.5);
-			expect(hiddenShare(body, tallPlants(TILES)), npc.id).toBeLessThanOrEqual(0.5);
+			expect(hiddenShare(bodyAt(npc.tx + 0.5, npc.tz + 0.5)), npc.id).toBeLessThanOrEqual(0.5);
 		}
 	});
 
@@ -322,6 +323,7 @@ describe("what the camera sees", () => {
 				name: `door of the house at ${house.x},${house.z}`,
 				body: bodyAt(doorstepOf(house).x, doorstepOf(house).z),
 			})),
+			...NPCS.map((npc) => ({ name: npc.id, body: bodyAt(npc.tx + 0.5, npc.tz + 0.5) })),
 		];
 		forEachSeed(50, (seed) => {
 			const plants = tallPlants(plantValley(seed));
@@ -342,10 +344,10 @@ describe("collision", () => {
 		const spots = [{ tx: 43, tz: 30 }, { tx: 60, tz: 20 }, { tx: 20, tz: 2 }, CAMPFIRE, house, lamp];
 		for (const { tx, tz } of spots) {
 			const { x, z } = tileCenter(tx, tz);
-			expect(isBlockedAt(x, z), `tile ${tx},${tz}`).toBe(true);
+			expect(isBlockedAt(x, z, BLOCKED), `tile ${tx},${tz}`).toBe(true);
 		}
-		expect(isBlockedAt(-MAP_WIDTH, 0)).toBe(true);
-		expect(isBlockedAt(0, MAP_DEPTH)).toBe(true);
+		expect(isBlockedAt(-MAP_WIDTH, 0, BLOCKED)).toBe(true);
+		expect(isBlockedAt(0, MAP_DEPTH, BLOCKED)).toBe(true);
 	});
 
 	it("lets the hero cross the river only on the bridge", () => {
@@ -354,7 +356,7 @@ describe("collision", () => {
 		expect(crossed.x).toBeLessThan(tileCenter(41, 24).x);
 		for (const tz of [22, 25]) {
 			const { x, z } = tileCenter(43, tz);
-			expect(canStandAt(x, z, RADIUS)).toBe(false);
+			expect(canStandAt(x, z, RADIUS, BLOCKED)).toBe(false);
 		}
 	});
 
@@ -362,7 +364,7 @@ describe("collision", () => {
 		// On the road just south of the empty house's yard, pushing north-east into the wasteland.
 		const start = tileCenter(65, 23);
 		const z = start.z - 0.5 + RADIUS + 0.01;
-		const moved = moveWithCollision(start.x, z, 0.2, -0.2, RADIUS);
+		const moved = moveWithCollision(start.x, z, 0.2, -0.2, RADIUS, BLOCKED);
 		expect(moved.x).toBeCloseTo(start.x + 0.2);
 		expect(moved.z).toBe(z);
 	});
@@ -451,13 +453,14 @@ describe("townspeople who stroll about", () => {
 		// On the road through the wasteland, looking for a way into the brambles.
 		const home = tileCenter(65, 23);
 		const thicket = tileCenter(65, 21);
-		expect(canStandAt(home.x, home.z, RADIUS)).toBe(true);
-		expect(canStandAt(thicket.x, thicket.z, RADIUS)).toBe(false);
+		expect(canStandAt(home.x, home.z, RADIUS, BLOCKED)).toBe(true);
+		expect(canStandAt(thicket.x, thicket.z, RADIUS, BLOCKED)).toBe(false);
 		let draws = 0;
-		const walker = new Wanderer(home, 2, () => {
+		const draw = () => {
 			draws++;
 			return draws === 1 || draws % 2 === 0 ? 0.5 : 0;
-		});
+		};
+		const walker = new Wanderer(home, 2, draw, BLOCKED);
 
 		walker.update(2, null);
 		expect(draws).toBe(13);
@@ -472,13 +475,13 @@ describe("townspeople who stroll about", () => {
 	it("stay near home, on ground they can stand on, and never change terrace without stairs", () => {
 		for (const npc of NPCS.filter((candidate) => candidate.wander > 0)) {
 			const home = tileCenter(npc.tx, npc.tz);
-			const walker = new Wanderer(home, npc.wander, createRandom(npc.tx * 100 + npc.tz));
+			const walker = new Wanderer(home, npc.wander, createRandom(npc.tx * 100 + npc.tz), BLOCKED);
 			let walked = 0;
 			for (let frame = 0; frame < 4000; frame++) {
 				const before = { x: walker.x, z: walker.z };
 				walker.update(1 / 30, null);
 				walked += Math.hypot(walker.x - before.x, walker.z - before.z);
-				expect(canStandAt(walker.x, walker.z, RADIUS), npc.id).toBe(true);
+				expect(canStandAt(walker.x, walker.z, RADIUS, BLOCKED), npc.id).toBe(true);
 				expect(Math.abs(heightAt(walker.x, walker.z) - heightAt(before.x, before.z))).toBeLessThanOrEqual(STEP_HEIGHT);
 				expect(Math.abs(walker.x - home.x)).toBeLessThanOrEqual(npc.wander + 0.01);
 				expect(Math.abs(walker.z - home.z)).toBeLessThanOrEqual(npc.wander + 0.01);
@@ -491,7 +494,7 @@ describe("townspeople who stroll about", () => {
 		const npc = NPCS.find((candidate) => candidate.wander > 0);
 		if (npc === undefined) throw new Error("Nobody strolls");
 		const home = tileCenter(npc.tx, npc.tz);
-		const walker = new Wanderer(home, npc.wander, createRandom(1));
+		const walker = new Wanderer(home, npc.wander, createRandom(1), BLOCKED);
 		for (let frame = 0; frame < 300; frame++) walker.update(1 / 30, { x: walker.x + 1, z: walker.z });
 		expect(walker.moving).toBe(false);
 		expect(walker.facing).toBe("right");

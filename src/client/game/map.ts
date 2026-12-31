@@ -50,6 +50,9 @@ export interface Tile {
 	climbs: Climb | null;
 }
 
+/** Every tile of the valley, row by row from the north. */
+export type Valley = readonly (readonly Tile[])[];
+
 export interface TilePos {
 	tx: number;
 	tz: number;
@@ -270,16 +273,15 @@ export function plantValley(seed: number): Tile[][] {
 	return tiles;
 }
 
-/** Decides where things grow until every new game has a seed of its own (#25). */
-const VALLEY_SEED = 20261230;
-export const TILES: readonly (readonly Tile[])[] = plantValley(VALLEY_SEED);
+/** The land every game is played on, with nothing growing on it. */
+export const LAND: Valley = readLand(GROUND_DRAWING, LEVEL_DRAWING);
 
 /** How far the land is drawn on past the edges of the map, in tiles. Nobody can walk there. */
 export const SCENERY_MARGIN = 14;
 
 /** The tile to draw at a place that may lie outside the map: there the land goes on as it was at the edge. */
 export function sceneryAt(tx: number, tz: number): Tile | undefined {
-	return TILES[Math.min(Math.max(tz, 0), MAP_DEPTH - 1)]?.[Math.min(Math.max(tx, 0), MAP_WIDTH - 1)];
+	return LAND[Math.min(Math.max(tz, 0), MAP_DEPTH - 1)]?.[Math.min(Math.max(tx, 0), MAP_WIDTH - 1)];
 }
 
 /** Player start, in world coordinates (in front of the hero's house). */
@@ -287,7 +289,7 @@ export const PLAYER_START = tileCenter(50, 21);
 
 /** Height of the top surface of a tile, in world units (for stairs: of their lower end). */
 export function groundHeight(tx: number, tz: number): number {
-	return TILES[tz]?.[tx]?.height ?? 0;
+	return LAND[tz]?.[tx]?.height ?? 0;
 }
 
 /** Height within a tile, at a point given as shares of its width (from the west) and depth (from the north). */
@@ -300,7 +302,7 @@ function heightWithin(tile: Tile, east: number, south: number): number {
 export function heightAt(x: number, z: number): number {
 	const column = x + MAP_WIDTH / 2;
 	const row = z + MAP_DEPTH / 2;
-	const tile = TILES[Math.floor(row)]?.[Math.floor(column)];
+	const tile = LAND[Math.floor(row)]?.[Math.floor(column)];
 	return tile === undefined ? 0 : heightWithin(tile, column - Math.floor(column), row - Math.floor(row));
 }
 
@@ -310,7 +312,7 @@ export function tileCenter(tx: number, tz: number): { x: number; z: number } {
 }
 
 /** For every tile, whether something keeps people from walking there. */
-export function blockedTiles(tiles: readonly (readonly Tile[])[]): boolean[][] {
+export function blockedTiles(tiles: Valley): boolean[][] {
 	const blocked = tiles.map((row) =>
 		row.map((tile) => !WALKABLE.has(tile.ground) || (tile.deco !== null && tile.deco !== "flower")),
 	);
@@ -327,10 +329,7 @@ export function blockedTiles(tiles: readonly (readonly Tile[])[]): boolean[][] {
  * For every tile, whether someone can walk there from the hero's house. Steps from tile to tile
  * are judged where the two meet, so stairs are entered and left only at their ends.
  */
-export function reachableTiles(
-	tiles: readonly (readonly Tile[])[],
-	blocked: readonly (readonly boolean[])[],
-): boolean[][] {
+export function reachableTiles(tiles: Valley, blocked: readonly (readonly boolean[])[]): boolean[][] {
 	const reached = tiles.map((row) => row.map(() => false));
 	const queue: TilePos[] = [
 		{ tx: Math.floor(PLAYER_START.x + MAP_WIDTH / 2), tz: Math.floor(PLAYER_START.z + MAP_DEPTH / 2) },
@@ -357,13 +356,11 @@ export function reachableTiles(
 	return reached;
 }
 
-const BLOCKED = blockedTiles(TILES);
-
 /** For every tile, whether something keeps people from walking there. */
 export type Blocked = readonly (readonly boolean[])[];
 
 /** True when the tile containing the world point is blocked or outside the map. */
-export function isBlockedAt(x: number, z: number, blocked: Blocked = BLOCKED): boolean {
+export function isBlockedAt(x: number, z: number, blocked: Blocked): boolean {
 	const tx = Math.floor(x + MAP_WIDTH / 2);
 	const tz = Math.floor(z + MAP_DEPTH / 2);
 	return blocked[tz]?.[tx] ?? true;
@@ -372,9 +369,8 @@ export function isBlockedAt(x: number, z: number, blocked: Blocked = BLOCKED): b
 /**
  * True when a body of the given radius centred on the world point touches no blocked tile and
  * stands on ground of one height: not half over the edge of a terrace, nor half inside its wall.
- * `blocked`: the tiles nobody can enter, if the hero has opened some since the game began.
  */
-export function canStandAt(x: number, z: number, radius: number, blocked: Blocked = BLOCKED): boolean {
+export function canStandAt(x: number, z: number, radius: number, blocked: Blocked): boolean {
 	const height = heightAt(x, z);
 	for (const [cornerX, cornerZ] of [
 		[x - radius, z - radius],
@@ -398,7 +394,7 @@ export function moveWithCollision(
 	dx: number,
 	dz: number,
 	radius: number,
-	blocked: Blocked = BLOCKED,
+	blocked: Blocked,
 ): { x: number; z: number } {
 	// A step may also not change the height by more than a stride: terraces are joined only by stairs.
 	const free = (toX: number, toZ: number, fromX: number, fromZ: number) =>

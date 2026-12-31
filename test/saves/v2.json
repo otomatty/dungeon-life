@@ -1,0 +1,9 @@
+{
+	"version": 2,
+	"player": { "x": 1.5, "z": -2.25, "facing": "left" },
+	"timeOfDay": "day",
+	"playTimeSec": 3600,
+	"gold": 340,
+	"bestFloor": 3,
+	"clears": 0
+}

@@ -4,7 +4,7 @@
 //   wild ground, overgrown --cut--> cleared, a rock or stump still stands --remove--> open
 //   wild ground, only weeds --cut--> open
 
-import { LAND_SIGNS, MATERIALS, type Facing, type Material, type Materials } from "../../shared/save.ts";
+import { LAND_SIGNS, type Drawing, type Facing } from "../../shared/save.ts";
 import {
 	blockedTiles,
 	heightAt,
@@ -12,11 +12,15 @@ import {
 	MAP_WIDTH,
 	reachableTiles,
 	STEP_HEIGHT,
-	TILES,
 	type Deco,
 	type Tile,
 	type TilePos,
+	type Valley,
 } from "./map.ts";
+
+/** What the hero gathers while clearing the wasteland. */
+export const MATERIALS = ["grass", "stone", "wood"] as const;
+export type Material = (typeof MATERIALS)[number];
 
 /** What the hero can do to a tile: cut what grows there, or take away what the cutting laid bare. */
 export type Job = "cut" | "remove";
@@ -37,19 +41,18 @@ const AHEAD: Record<Facing, readonly [number, number]> = {
 	right: [1, 0],
 };
 
-/** The valley as the hero has changed it, and what they gathered while doing so. */
+/** The valley as the hero has changed it. */
 export class Farm {
-	/** The same tiles as TILES, except where the hero has worked. */
-	readonly tiles: readonly (readonly Tile[])[];
+	readonly tiles: Valley;
 	/** For every tile, whether something keeps people from walking there. */
 	readonly blocked: readonly (readonly boolean[])[];
-	readonly materials: Record<Material, number> = { grass: 0, stone: 0, wood: 0 };
 
 	private readonly land: Tile[][];
 	private readonly closed: boolean[][];
 
-	constructor() {
-		this.land = TILES.map((row) => row.map((tile) => ({ ...tile })));
+	/** `valley`: how the game began. It stays as it is. */
+	constructor(valley: Valley) {
+		this.land = valley.map((row) => row.map((tile) => ({ ...tile })));
 		this.closed = blockedTiles(this.land);
 		this.tiles = this.land;
 		this.blocked = this.closed;
@@ -76,7 +79,7 @@ export class Farm {
 		return Math.abs(heightAt(x, z) - height) > STEP_HEIGHT ? null : { tx, tz, job };
 	}
 
-	/** Does the next piece of work on a tile and keeps what it yields. Null when there is nothing to do. */
+	/** Does the next piece of work on a tile and says what it yields. Null when there is nothing to do. */
 	work(tx: number, tz: number): Material | null {
 		const tile = this.land[tz]?.[tx];
 		const job = this.jobAt(tx, tz);
@@ -84,7 +87,6 @@ export class Farm {
 		const material = job === "remove" && tile.deco !== null ? YIELDS[tile.deco] : "grass";
 		if (material === undefined) return null;
 		this.change(tx, tz, job);
-		this.materials[material] += 1;
 		return material;
 	}
 
@@ -110,15 +112,14 @@ export class Farm {
 	}
 
 	/** Takes over what a save says. Signs on tiles that are no wasteland (any more) are passed over. */
-	restore(land: readonly string[], materials: Materials) {
-		land.forEach((row, tz) => {
+	restore(drawing: Drawing) {
+		drawing.forEach((row, tz) => {
 			Array.from(row).forEach((sign, tx) => {
 				if (sign === LAND_SIGNS.untouched) return;
 				if (this.jobAt(tx, tz) === "cut") this.change(tx, tz, "cut");
 				if (sign === LAND_SIGNS.open && this.jobAt(tx, tz) === "remove") this.change(tx, tz, "remove");
 			});
 		});
-		for (const material of MATERIALS) this.materials[material] = materials[material];
 	}
 
 	/** Cutting leaves only rocks, stumps and dead trees; once those are gone too, the tile can be walked on. */

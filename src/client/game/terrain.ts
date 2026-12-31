@@ -14,7 +14,7 @@ import {
 	MAP_DEPTH,
 	MAP_WIDTH,
 	SCENERY_MARGIN,
-	TILES,
+	LAND,
 	WATER_DEPTH,
 	sceneryAt,
 	tileCenter,
@@ -230,12 +230,12 @@ interface Deck {
 	bridge: boolean;
 }
 
-const isPlanks = ({ tx, tz }: TilePos) => TILES[tz]?.[tx]?.ground === "planks";
+const isPlanks = ({ tx, tz }: TilePos) => LAND[tz]?.[tx]?.ground === "planks";
 
 /** Every rectangle of planks in the valley. */
 function findDecks(): Deck[] {
 	const decks: Deck[] = [];
-	TILES.forEach((row, tz) => {
+	LAND.forEach((row, tz) => {
 		row.forEach((tile, tx) => {
 			// Each rectangle is found by its north-west corner.
 			if (!isPlanks({ tx, tz }) || isPlanks({ tx: tx - 1, tz }) || isPlanks({ tx, tz: tz - 1 })) return;
@@ -246,7 +246,7 @@ function findDecks(): Deck[] {
 			const northWest = tileCenter(tx, tz);
 			const southEast = tileCenter(east, south);
 			const isLand = (column: number) => {
-				const beside = TILES[tz]?.[column];
+				const beside = LAND[tz]?.[column];
 				return beside !== undefined && !isWet(beside);
 			};
 			decks.push({

@@ -1,9 +1,10 @@
-import { MATERIALS, type Materials } from "../shared/save.ts";
+import type { Items } from "../shared/save.ts";
 import type { IconName } from "./game/art.ts";
 import { TEXT, type Conversation } from "./game/content.ts";
 import { ITEM_KINDS, ITEMS, MOBS, type ItemKind } from "./game/dungeon/content.ts";
 import { isOpen } from "./game/dungeon/floor.ts";
 import type { Run } from "./game/dungeon/run.ts";
+import { MATERIALS } from "./game/farm.ts";
 
 const CHARACTERS_PER_SECOND = 38;
 const TOAST_MS = 2400;
@@ -236,12 +237,12 @@ export class Ui {
 		this.purse.textContent = `${gold.toLocaleString()} G`;
 	}
 
-	/** What the hero gathered while clearing the wasteland. Nothing is shown before the first piece. */
-	setMaterials(materials: Materials) {
-		this.materials.hidden = MATERIALS.every((material) => materials[material] === 0);
+	/** What the hero has of the things gathered while clearing the wasteland. Nothing is shown before the first piece. */
+	setMaterials(items: Items) {
+		this.materials.hidden = MATERIALS.every((material) => (items[material] ?? 0) === 0);
 		for (const material of MATERIALS) {
 			const count = this.materials.querySelector(`[data-material="${material}"]`);
-			if (count !== null) count.textContent = materials[material].toLocaleString();
+			if (count !== null) count.textContent = (items[material] ?? 0).toLocaleString();
 		}
 	}
 

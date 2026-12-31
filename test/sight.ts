@@ -1,5 +1,14 @@
 import { houseTopAt, isInside } from "../src/client/game/house.ts";
-import { heightAt, HOUSES, MAP_DEPTH, MAP_WIDTH, TILES, WATER_DEPTH, type Tile } from "../src/client/game/map.ts";
+import {
+	heightAt,
+	HOUSES,
+	LAND,
+	MAP_DEPTH,
+	MAP_WIDTH,
+	WATER_DEPTH,
+	type Tile,
+	type Valley,
+} from "../src/client/game/map.ts";
 
 // 「道と戸口で、立った人の体が半分以上隠れない」を確かめる道具。
 // 位置はマス単位(20.5 = マス 20 の中央)。カメラは南から 22 度で見下ろすので、体の各点から
@@ -30,13 +39,13 @@ export interface BodyPoint {
 
 /** その地点の、見た目の地面の高さ(川は水面)。 */
 function landTop(x: number, z: number): number {
-	const wet = TILES[Math.floor(z)]?.[Math.floor(x)]?.ground === "water";
+	const wet = LAND[Math.floor(z)]?.[Math.floor(x)]?.ground === "water";
 	return heightAt(x - MAP_WIDTH / 2, z - MAP_DEPTH / 2) - (wet ? WATER_DEPTH : 0);
 }
 
 const roofs = HOUSES.map((house) => ({
 	house,
-	base: TILES[Math.floor(house.z)]?.[Math.floor(house.x)]?.height ?? 0,
+	base: LAND[Math.floor(house.z)]?.[Math.floor(house.x)]?.height ?? 0,
 	reach: Math.hypot(house.width, house.depth) / 2 + 0.5,
 }));
 
@@ -76,7 +85,7 @@ export interface TallPlant {
 	height: number;
 }
 
-export function tallPlants(tiles: readonly (readonly Tile[])[]): TallPlant[] {
+export function tallPlants(tiles: Valley): TallPlant[] {
 	return tiles.flatMap((row, tz) =>
 		row.flatMap((tile, tx) => {
 			const size = tile.deco === null ? undefined : TALL_PLANTS[tile.deco];

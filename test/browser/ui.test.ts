@@ -140,9 +140,9 @@ describe("the status display", () => {
 
 	it("shows what clearing the land has yielded, from the first piece on", () => {
 		const ui = new Ui();
-		ui.setMaterials({ grass: 0, stone: 0, wood: 0 });
+		ui.setMaterials({});
 		expect(shown("materials")).toBe(false);
-		ui.setMaterials({ grass: 1234, stone: 0, wood: 5 });
+		ui.setMaterials({ grass: 1234, wood: 5 });
 		expect(shown("materials")).toBe(true);
 		const counts = [...document.querySelectorAll("#materials b")].map((count) => count.textContent);
 		expect(counts).toEqual([(1234).toLocaleString(), "0", "5"]);

@@ -5,6 +5,8 @@ const KEY_PREFIX = "dungeon-life:";
 const OLD_KEY_PREFIX = "pixel-diorama:";
 const PLAYER_ID_KEY = `${KEY_PREFIX}player-id`;
 const LOCAL_SAVE_KEY = `${KEY_PREFIX}save`;
+/** Where a copy that could not be read is put aside: the next save takes its place. */
+const UNREADABLE_SAVE_KEY = `${KEY_PREFIX}unreadable-save`;
 const REQUEST_TIMEOUT_MS = 4000;
 
 export type SaveLocation = "server" | "device";
@@ -14,7 +16,12 @@ export interface SaveStorage {
 	setItem(key: string, value: string): void;
 }
 
-type SaveFetch = (path: string, options: RequestInit) => Promise<Response>;
+/** `keepalive` is spelled out because the types of the Workers runtime, where this is tested, do not know it. */
+interface SaveRequest extends RequestInit {
+	keepalive?: boolean;
+}
+
+type SaveFetch = (path: string, options: SaveRequest) => Promise<Response>;
 type PlayerIdCrypto = Pick<Crypto, "getRandomValues"> & Partial<Pick<Crypto, "randomUUID">>;
 
 // Browser storage can be missing or throw (private mode, embedded previews),
@@ -77,20 +84,29 @@ export class SaveClient {
 		writeStored(storage, PLAYER_ID_KEY, this.playerId);
 	}
 
+	/** The latest save. The device has it when the last one did not reach the server, as when the page was closed. */
 	async load(): Promise<SaveData | null> {
+		const onServer = await this.loadFromServer();
+		const text = readStored(this.storage, LOCAL_SAVE_KEY);
+		const onDevice = parseSaveData(parseJson(text));
+		if (text !== null && onDevice === null) writeStored(this.storage, UNREADABLE_SAVE_KEY, text);
+		if (onServer === null || onDevice === null) return onServer ?? onDevice;
+		return onDevice.playTimeSec > onServer.playTimeSec ? onDevice : onServer;
+	}
+
+	private async loadFromServer(): Promise<SaveData | null> {
 		try {
 			const response = await this.request(`/api/saves/${this.playerId}`, {
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			});
 			if (response.ok) {
 				const body: unknown = await response.json();
-				const save = parseSaveData(typeof body === "object" && body !== null && "save" in body ? body.save : null);
-				if (save !== null) return save;
+				return parseSaveData(typeof body === "object" && body !== null && "save" in body ? body.save : null);
 			}
 		} catch {
-			// Fall through to the copy on this device.
+			// The copy on this device will have to do.
 		}
-		return parseSaveData(parseJson(readStored(this.storage, LOCAL_SAVE_KEY)));
+		return null;
 	}
 
 	async save(data: SaveData): Promise<SaveLocation> {
@@ -100,6 +116,8 @@ export class SaveClient {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(data),
+				// The game also saves as the page is closed: the request may then outlive it.
+				keepalive: true,
 				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 			});
 			if (response.ok) return "server";

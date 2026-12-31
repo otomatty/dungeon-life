@@ -1,21 +1,12 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SaveClient, type SaveStorage } from "../src/client/save/SaveClient.ts";
-import { SAVE_VERSION, type SaveData } from "../src/shared/save.ts";
+import { newGame } from "../src/client/game/newGame.ts";
+import type { SaveData } from "../src/shared/save.ts";
 
 const PLAYER_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const ID_KEY = "dungeon-life:player-id";
 const SAVE_KEY = "dungeon-life:save";
-const deviceSave: SaveData = {
-	version: SAVE_VERSION,
-	player: { x: 1, z: 2, facing: "up" },
-	timeOfDay: "day",
-	playTimeSec: 30,
-	gold: 12,
-	bestFloor: 1,
-	clears: 0,
-	land: ["", "..oc"],
-	materials: { grass: 2, stone: 0, wood: 0 },
-};
+const deviceSave: SaveData = { ...newGame(7), playTimeSec: 30, gold: 12, items: { grass: 2 } };
 
 function storageFor(entries: Record<string, string> = {}): SaveStorage {
 	const values = new Map(Object.entries(entries));
@@ -46,10 +37,18 @@ describe("SaveClient", () => {
 		expect(request.mock.calls.map(([path]) => path)).toEqual([`/api/saves/${PLAYER_ID}`, `/api/saves/${PLAYER_ID}`]);
 		expect(request.mock.calls[0]?.[1]).toMatchObject({
 			method: "PUT",
+			keepalive: true,
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify(deviceSave),
 		});
 		expect(request.mock.calls[1]?.[1].method).toBeUndefined();
+	});
+
+	it("goes on from the device copy when the server never got the last save", async () => {
+		const storage = storageFor({ [ID_KEY]: PLAYER_ID, [SAVE_KEY]: JSON.stringify(deviceSave) });
+		const earlier = { ...deviceSave, playTimeSec: 29 };
+		const saves = new SaveClient(storage, () => Promise.resolve(Response.json({ save: earlier })));
+		expect(await saves.load()).toEqual(deviceSave);
 	});
 
 	it.each([
@@ -115,6 +114,16 @@ describe("SaveClient", () => {
 		const saves = new SaveClient(storage, offline);
 		expect(await saves.load()).toBeNull();
 		expect(storage.getItem(ID_KEY)).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u);
+	});
+
+	it("puts a device copy that it cannot read aside before the next save takes its place", async () => {
+		const fromLater = JSON.stringify({ ...deviceSave, version: 99 });
+		const storage = storageFor({ [ID_KEY]: PLAYER_ID, [SAVE_KEY]: fromLater });
+		const saves = new SaveClient(storage, offline);
+		expect(await saves.load()).toBeNull();
+		await saves.save(deviceSave);
+		expect(storage.getItem(SAVE_KEY)).toBe(JSON.stringify(deviceSave));
+		expect(storage.getItem("dungeon-life:unreadable-save")).toBe(fromLater);
 	});
 
 	it("creates a UUID v4 from random bytes when randomUUID is unavailable", async () => {

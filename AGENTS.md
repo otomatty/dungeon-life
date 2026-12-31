@@ -4,7 +4,8 @@
 作業の前に `README.md` のディレクトリ構成も読んでください。
 
 このゲームは方向を作り直した。コードは以前の試作(町とダンジョン)から作り替えている途中。
-全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [docs/lore.md](docs/lore.md)([#62](https://github.com/otomatty/dungeon-life/issues/62))、土地と村の設計は [docs/world.md](docs/world.md)([#24](https://github.com/otomatty/dungeon-life/issues/24))にある。
+全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [docs/lore.md](docs/lore.md)([#62](https://github.com/otomatty/dungeon-life/issues/62))、土地と村の設計は [docs/world.md](docs/world.md)([#24](https://github.com/otomatty/dungeon-life/issues/24))、
+セーブに入れる物とその形は [docs/save.md](docs/save.md)([#25](https://github.com/otomatty/dungeon-life/issues/25))にある。
 
 ## 使う道具
 
@@ -126,8 +127,10 @@ CI は `bun run test:coverage` を使う。
   木・岩・荒れ地の草は地図に描かない。`plantValley(seed)` が種から置き、道や戸口をふさぐ所と、そこに立つ人を隠す所には置かない。
   地図の外は、端のマスが続いているように描く(`sceneryAt`、`SCENERY_MARGIN` マス)。歩けるのは地図の中だけ。
 - **荒れ地の開墾は `farm.ts`、見た目は `farmView.ts`(#32)。** `Farm` が谷の写しを持ち、1 マスを「荒れ地 → 刈った(岩や切り株が残る)→ 空き地」と進める。
-  `map.ts` の `TILES` と `BLOCKED` は手つかずの谷のまま書き換えない。町で歩けるかを調べるときは `farm.blocked` を渡す。
-  荒れ地の草木は `farmView.ts` だけが描き、`props.ts` は描かない。セーブの `land` は、開いたマスを文字で描いた行の並び。
+  町で歩けるかを調べるときは `farm.blocked` を渡す。
+  荒れ地の草木は `farmView.ts` だけが描き、`props.ts` は描かない。セーブの `land.ground` は、開いたマスを文字で描いた行の並び。
+- **谷はゲームごとに違う。** `map.ts` の `LAND` は草木のない土地で、どのゲームでも同じ。草木は、セーブの種から `plantValley(seed)` で作る。
+  新しいゲームの種は毎回違うので、特定のマスに生えている物を当てにしない。テストは `test/valley.ts` の `VALLEY`、通しのテストは `makeSave` で種を固定する。
 - **土地は段々。** 1 段は `LEVEL_HEIGHT`(0.7)。`heightAt()` が足元の高さを返し、階段は北・東・西のどれかへなだらかに上る。
   `STEP_HEIGHT` を超える段差は通れないので、段をつなぐのは階段だけ。物や人を置くときは `groundHeight()` の高さに置く。
   地図を変えたら、全員・全部の戸口・ダンジョンの入口・市場への道へ歩いて行けることを、多数の種でテスト(`test/map.test.ts`)が確かめる。
@@ -157,8 +160,11 @@ CI は `bun run test:coverage` を使う。
 - **`dungeon/autoplay.ts` は画面なしで迷宮を最後まで遊ばせる。** ゲーム本体からは import しない。
 - **カメラは回転しない。** スプライトは常に南(+z)を向いた板なので、カメラを回すなら全スプライトの向きを更新する仕組みが要る。
 - **`map.ts` は描画に依存させない。** three.js や DOM を import しない(テストが Workers ランタイムで動くため)。
-- **セーブデータの形は `src/shared/save.ts` だけで決める。** クライアントも API も `parseSaveData` で検証する。
-  形を変えるときは `SAVE_VERSION` を上げ、古いセーブの扱いを決める。
+- **セーブデータの形は `src/shared/save.ts` だけで決める。** 段取りの形だけは `plan.ts` に分けてある。クライアントも API も `parseSaveData` で検証する。
+  項目を足す・変えるときは `SAVE_VERSION` を上げ、`saveVersions.ts` に前の版から移す手順を足し、`test/saves/` に新しい版の見本を足す。
+  前からある手順と見本は書き換えない。品物や建物の種類を足すだけなら、版は上げない。手順は [docs/save.md](docs/save.md)。
+- **セーブの読まない項目は、そのまま書き戻す。** `Game.ts` は読んだセーブを `origin` に持ち、`snapshot()` で使っている項目だけを上書きする。
+  新しい項目を使い始めるときは、`snapshot()` にも足す。
 - **ゲーム内の文章は `content.ts` に置く。** 図鑑の文章と出典も同じ扱いにする。日本語の文言の置き場所は Lint で確かめる。
 - **API は `/api/*` のみ。** それ以外のパスは静的アセット(`index.html`)に落ちる。
 - **テーブルの変更は `migrations/` に連番の SQL を足す。** 既存のファイルは書き換えない。

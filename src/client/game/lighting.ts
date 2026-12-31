@@ -1,5 +1,5 @@
 import { Color, DirectionalLight, Fog, HemisphereLight, Object3D, Vector3, type Scene } from "three";
-import type { TimeOfDay } from "../../shared/save.ts";
+import type { TimeOfDay } from "./clock.ts";
 import { MAP_DEPTH, MAP_WIDTH } from "./map.ts";
 
 interface Mood {

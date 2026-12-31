@@ -24,17 +24,18 @@ import { houseTopAt } from "../../src/client/game/house.ts";
 import {
 	heightAt,
 	HOUSES,
+	LAND,
 	MAP_DEPTH,
 	MAP_WIDTH,
 	SCENERY_MARGIN,
 	STEP_HEIGHT,
-	TILES,
 	tileCenter,
 	WATER_DEPTH,
 } from "../../src/client/game/map.ts";
 import { createPostProcessing, type PostProcessing } from "../../src/client/game/post.ts";
 import { createProps } from "../../src/client/game/props.ts";
 import { createTerrain } from "../../src/client/game/terrain.ts";
+import { VALLEY } from "../valley.ts";
 import { art } from "./dungeonView.ts";
 
 // 町の組み立て。描画の細部ではなく、「例外なく組み上がる」「数が合う」「夜と昼で値が動く」を確かめる。
@@ -112,7 +113,7 @@ describe("the terrain", () => {
 		for (let tz = 0; tz < MAP_DEPTH; tz += 3) {
 			for (let tx = tz % 2; tx < MAP_WIDTH; tx += 2) {
 				const { x, z } = tileCenter(tx, tz);
-				const ground = TILES[tz]?.[tx]?.ground;
+				const ground = LAND[tz]?.[tx]?.ground;
 				// 欄干や杭は板の上に立つので、少しずらした点を見る。
 				const top = topAt(object, x + 0.05, z + 0.05);
 				const expected = heightAt(x + 0.05, z + 0.05) - (ground === "water" ? WATER_DEPTH : 0);
@@ -207,17 +208,17 @@ describe("the houses", () => {
 
 describe("the props", () => {
 	it("draw every kind of plant in batches, not one mesh for each", () => {
-		const sizes = batchSizes(createProps(loadedArt).object);
+		const sizes = batchSizes(createProps(loadedArt, VALLEY).object);
 		expect(sizes.length).toBeGreaterThan(0);
 		expect(sizes.reduce((sum, size) => sum + size, 0)).toBeGreaterThan(sizes.length);
 	});
 
 	it("are built the same way every time", () => {
-		expect(meshCount(createProps(loadedArt).object)).toBe(meshCount(createProps(loadedArt).object));
+		expect(meshCount(createProps(loadedArt, VALLEY).object)).toBe(meshCount(createProps(loadedArt, VALLEY).object));
 	});
 
 	it("can be updated by day and by night", () => {
-		const props = createProps(loadedArt);
+		const props = createProps(loadedArt, VALLEY);
 		expect(() => {
 			props.update(0.016, 1, 0);
 			props.update(0.016, 2, 1);
@@ -260,8 +261,8 @@ describe("the wasteland", () => {
 	const WEEDS = { tx: 46, tz: 25 };
 
 	it("is overgrown at first, with no cleared ground showing", () => {
-		const { object } = new FarmView(loadedArt);
-		TILES.forEach((row, tz) => {
+		const { object } = new FarmView(loadedArt, VALLEY);
+		VALLEY.forEach((row, tz) => {
 			row.forEach((tile, tx) => {
 				if (tile.ground !== "wild" || tile.deco === null) return;
 				const { standing, ground } = drawnOn(object, tx, tz);
@@ -272,8 +273,8 @@ describe("the wasteland", () => {
 	});
 
 	it("loses the weeds first and the rock after them", () => {
-		const farm = new Farm();
-		const view = new FarmView(loadedArt);
+		const farm = new Farm(VALLEY);
+		const view = new FarmView(loadedArt, VALLEY);
 		const before = drawnOn(view.object, ROCK.tx, ROCK.tz);
 		farm.work(ROCK.tx, ROCK.tz);
 		view.showTile(farm, ROCK);
@@ -288,17 +289,17 @@ describe("the wasteland", () => {
 	});
 
 	it("is shown as a save left it", () => {
-		const farm = new Farm();
+		const farm = new Farm(VALLEY);
 		farm.work(WEEDS.tx, WEEDS.tz);
-		const view = new FarmView(loadedArt);
+		const view = new FarmView(loadedArt, VALLEY);
 		view.show(farm);
 		expect(drawnOn(view.object, WEEDS.tx, WEEDS.tz)).toEqual({ standing: 0, ground: 1 });
 		expect(drawnOn(view.object, ROCK.tx, ROCK.tz).ground).toBe(0);
 	});
 
 	it("shows land opened during the game right up to the edge of the farm, from every side", () => {
-		const farm = new Farm();
-		const view = new FarmView(loadedArt);
+		const farm = new Farm(VALLEY);
+		const view = new FarmView(loadedArt, VALLEY);
 		const scene = new Scene();
 		scene.background = new Color(0xff00ff);
 		scene.add(view.object);
@@ -320,7 +321,7 @@ describe("the wasteland", () => {
 		// 遊び始めと同じく、手つかずの荒れ地を先に描いてから、全部のマスを開く。
 		expect(isBare(tileCenter(ROCK.tx, ROCK.tz), new Vector3(0, 0, -1))).toBe(true);
 		const corners: { x: number; z: number }[] = [];
-		TILES.forEach((row, tz) => {
+		VALLEY.forEach((row, tz) => {
 			row.forEach((tile, tx) => {
 				if (tile.ground !== "wild" || tile.deco === null) return;
 				while (farm.work(tx, tz) !== null);
@@ -341,7 +342,7 @@ describe("the wasteland", () => {
 	});
 
 	it("frames the tile to work on, and nothing when there is none", () => {
-		const view = new FarmView(loadedArt);
+		const view = new FarmView(loadedArt, VALLEY);
 		const mark = markOf(view.object);
 		expect(mark.visible).toBe(false);
 		view.mark(ROCK);
