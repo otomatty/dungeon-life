@@ -12,5 +12,8 @@
 			"Bash(bun install --frozen-lockfile)"
 		],
 		"deny": ["Read(./.env*)", "Read(./.dev.vars*)"]
+	},
+	"enabledPlugins": {
+		"delegate-implement@synced": false
 	}
 }
