@@ -5,8 +5,11 @@ import { coveredTiles, doorstepOf, type HouseDef } from "./house.ts";
 import { createRandom } from "./random.ts";
 import { GROUND_DRAWING, LEVEL_DRAWING } from "./valley.ts";
 
-/** "wild" is the wasteland nobody has cleared yet, "planks" a bridge or a jetty over water. */
-export type Ground = "grass" | "wild" | "path" | "stone" | "water" | "planks" | "cliff" | "stairs";
+/**
+ * "wild" is the wasteland nobody has cleared yet, "planks" a bridge or a jetty over water. "cleared"
+ * is wasteland the hero has worked on (see farm.ts); the drawing of the valley has none.
+ */
+export type Ground = "grass" | "wild" | "cleared" | "path" | "stone" | "water" | "planks" | "cliff" | "stairs";
 export type Deco =
 	| "tree"
 	| "pine"
@@ -172,7 +175,7 @@ export function readLand(groundRows: readonly string[], levelRows: readonly stri
 	);
 }
 
-const WALKABLE: ReadonlySet<Ground> = new Set<Ground>(["grass", "path", "stone", "planks", "stairs"]);
+const WALKABLE: ReadonlySet<Ground> = new Set<Ground>(["grass", "cleared", "path", "stone", "planks", "stairs"]);
 /** Where people walk every day: nothing grows on these, or so close that it hides who walks there. */
 const TRODDEN: ReadonlySet<Ground> = new Set<Ground>(["path", "stone", "planks", "stairs"]);
 
@@ -355,25 +358,23 @@ export function reachableTiles(
 }
 
 const BLOCKED = blockedTiles(TILES);
-const REACHABLE = reachableTiles(TILES, BLOCKED);
 
-/** True when the tile containing the world point can be walked to from the hero's house. */
-export function isReachableAt(x: number, z: number): boolean {
-	return REACHABLE[Math.floor(z + MAP_DEPTH / 2)]?.[Math.floor(x + MAP_WIDTH / 2)] ?? false;
-}
+/** For every tile, whether something keeps people from walking there. */
+export type Blocked = readonly (readonly boolean[])[];
 
 /** True when the tile containing the world point is blocked or outside the map. */
-export function isBlockedAt(x: number, z: number): boolean {
+export function isBlockedAt(x: number, z: number, blocked: Blocked = BLOCKED): boolean {
 	const tx = Math.floor(x + MAP_WIDTH / 2);
 	const tz = Math.floor(z + MAP_DEPTH / 2);
-	return BLOCKED[tz]?.[tx] ?? true;
+	return blocked[tz]?.[tx] ?? true;
 }
 
 /**
  * True when a body of the given radius centred on the world point touches no blocked tile and
  * stands on ground of one height: not half over the edge of a terrace, nor half inside its wall.
+ * `blocked`: the tiles nobody can enter, if the hero has opened some since the game began.
  */
-export function canStandAt(x: number, z: number, radius: number): boolean {
+export function canStandAt(x: number, z: number, radius: number, blocked: Blocked = BLOCKED): boolean {
 	const height = heightAt(x, z);
 	for (const [cornerX, cornerZ] of [
 		[x - radius, z - radius],
@@ -381,7 +382,8 @@ export function canStandAt(x: number, z: number, radius: number): boolean {
 		[x - radius, z + radius],
 		[x + radius, z + radius],
 	] as const) {
-		if (isBlockedAt(cornerX, cornerZ) || Math.abs(heightAt(cornerX, cornerZ) - height) > STEP_HEIGHT) return false;
+		if (isBlockedAt(cornerX, cornerZ, blocked) || Math.abs(heightAt(cornerX, cornerZ) - height) > STEP_HEIGHT)
+			return false;
 	}
 	return true;
 }
@@ -396,10 +398,11 @@ export function moveWithCollision(
 	dx: number,
 	dz: number,
 	radius: number,
+	blocked: Blocked = BLOCKED,
 ): { x: number; z: number } {
 	// A step may also not change the height by more than a stride: terraces are joined only by stairs.
 	const free = (toX: number, toZ: number, fromX: number, fromZ: number) =>
-		canStandAt(toX, toZ, radius) && Math.abs(heightAt(toX, toZ) - heightAt(fromX, fromZ)) <= STEP_HEIGHT;
+		canStandAt(toX, toZ, radius, blocked) && Math.abs(heightAt(toX, toZ) - heightAt(fromX, fromZ)) <= STEP_HEIGHT;
 	const nextX = free(x + dx, z, x, z) ? x + dx : x;
 	const nextZ = free(nextX, z + dz, nextX, z) ? z + dz : z;
 	return { x: nextX, z: nextZ };

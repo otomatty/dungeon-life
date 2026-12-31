@@ -1,5 +1,5 @@
 import type { Facing } from "../../shared/save.ts";
-import { canStandAt, moveWithCollision } from "./map.ts";
+import { canStandAt, moveWithCollision, type Blocked } from "./map.ts";
 import type { Random } from "./random.ts";
 
 // Townspeople who stroll about near the spot where they belong.
@@ -27,11 +27,12 @@ export class Wanderer {
 	private target: { x: number; z: number } | null = null;
 	private rest: number;
 
-	/** `radius`: how far from home they stray, in tiles. */
+	/** `radius`: how far from home they stray, in tiles. `blocked`: the tiles nobody can enter right now. */
 	constructor(
 		private readonly home: { x: number; z: number },
 		private readonly radius: number,
 		private readonly random: Random,
+		private readonly blocked?: Blocked,
 	) {
 		this.x = home.x;
 		this.z = home.z;
@@ -56,7 +57,8 @@ export class Wanderer {
 		const dz = this.target.z - this.z;
 		const distance = Math.hypot(dx, dz);
 		const reach = Math.min(distance, SPEED * deltaSec);
-		const next = moveWithCollision(this.x, this.z, (dx / distance) * reach, (dz / distance) * reach, BODY_RADIUS);
+		const [stepX, stepZ] = [(dx / distance) * reach, (dz / distance) * reach];
+		const next = moveWithCollision(this.x, this.z, stepX, stepZ, BODY_RADIUS, this.blocked);
 		const moved = Math.hypot(next.x - this.x, next.z - this.z);
 		this.facing = facingTowards(dx, dz);
 		this.x = next.x;
@@ -74,7 +76,7 @@ export class Wanderer {
 		for (let attempt = 0; attempt < 6; attempt++) {
 			const x = this.home.x + (this.random() * 2 - 1) * this.radius;
 			const z = this.home.z + (this.random() * 2 - 1) * this.radius;
-			if (canStandAt(x, z, BODY_RADIUS)) return { x, z };
+			if (canStandAt(x, z, BODY_RADIUS, this.blocked)) return { x, z };
 		}
 		this.rest = 1;
 		return null;

@@ -138,6 +138,19 @@ describe("the status display", () => {
 		expect(text("purse-gold")).toBe(`${(12345).toLocaleString()} G`);
 	});
 
+	it("shows what clearing the land has yielded, from the first piece on", () => {
+		const ui = new Ui();
+		ui.setMaterials({ grass: 0, stone: 0, wood: 0 });
+		expect(shown("materials")).toBe(false);
+		ui.setMaterials({ grass: 1234, stone: 0, wood: 5 });
+		expect(shown("materials")).toBe(true);
+		const counts = [...document.querySelectorAll("#materials b")].map((count) => count.textContent);
+		expect(counts).toEqual([(1234).toLocaleString(), "0", "5"]);
+		// 迷宮の中では、町の部品と一緒に隠れる。
+		ui.setMode("dungeon");
+		expect(byId("materials", HTMLElement).offsetParent).toBeNull();
+	});
+
 	it("hides the dungeon furniture again and names the town when the hero comes back", () => {
 		const ui = dungeonUi();
 		ui.setStatus(STATUS);

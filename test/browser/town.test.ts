@@ -1,8 +1,12 @@
 import {
+	BufferGeometry,
 	Color,
 	InstancedMesh,
+	Matrix4,
 	Mesh,
+	MeshBasicMaterial,
 	MeshLambertMaterial,
+	OrthographicCamera,
 	PerspectiveCamera,
 	Raycaster,
 	Scene,
@@ -13,6 +17,8 @@ import {
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Effect, EffectPass } from "postprocessing";
 import { createHouses } from "../../src/client/game/houses.ts";
+import { Farm } from "../../src/client/game/farm.ts";
+import { FarmView } from "../../src/client/game/farmView.ts";
 import { DayNight } from "../../src/client/game/lighting.ts";
 import { houseTopAt } from "../../src/client/game/house.ts";
 import {
@@ -216,6 +222,135 @@ describe("the props", () => {
 			props.update(0.016, 1, 0);
 			props.update(0.016, 2, 1);
 		}).not.toThrow();
+	});
+});
+
+/** マス (tx, tz) の上に、消されずに描かれているコピーの数。立っている物(草木や岩)と、寝かせた地面に分けて数える。 */
+function drawnOn(root: Object3D, tx: number, tz: number): { standing: number; ground: number } {
+	const { x, z } = tileCenter(tx, tz);
+	const matrix = new Matrix4();
+	const place = new Vector3();
+	const found = { standing: 0, ground: 0 };
+	root.traverse((child) => {
+		if (!(child instanceof InstancedMesh)) return;
+		const geometry: unknown = child.geometry;
+		if (!(geometry instanceof BufferGeometry)) return;
+		geometry.computeBoundingBox();
+		const flat = (geometry.boundingBox?.max.y ?? 0) < 0.01;
+		for (let index = 0; index < child.count; index++) {
+			child.getMatrixAt(index, matrix);
+			place.setFromMatrixPosition(matrix);
+			if (Math.abs(place.x - x) > 0.5 || Math.abs(place.z - z) > 0.5 || matrix.determinant() === 0) continue;
+			found[flat ? "ground" : "standing"]++;
+		}
+	});
+	return found;
+}
+
+/** 仕事をするマスを囲む枠。1 枚だけ、光を受けない材質で描く。 */
+function markOf(root: Object3D): Object3D {
+	const mark = root.children.find((child) => child instanceof Mesh && child.material instanceof MeshBasicMaterial);
+	if (mark === undefined) throw new Error("目印の枠がありません。");
+	return mark;
+}
+
+describe("the wasteland", () => {
+	// (48, 25) には岩、(46, 25) には草だけがある。
+	const ROCK = { tx: 48, tz: 25 };
+	const WEEDS = { tx: 46, tz: 25 };
+
+	it("is overgrown at first, with no cleared ground showing", () => {
+		const { object } = new FarmView(loadedArt);
+		TILES.forEach((row, tz) => {
+			row.forEach((tile, tx) => {
+				if (tile.ground !== "wild" || tile.deco === null) return;
+				const { standing, ground } = drawnOn(object, tx, tz);
+				expect(standing, `マス (${tx}, ${tz})`).toBeGreaterThan(0);
+				expect(ground, `マス (${tx}, ${tz})`).toBe(0);
+			});
+		});
+	});
+
+	it("loses the weeds first and the rock after them", () => {
+		const farm = new Farm();
+		const view = new FarmView(loadedArt);
+		const before = drawnOn(view.object, ROCK.tx, ROCK.tz);
+		farm.work(ROCK.tx, ROCK.tz);
+		view.showTile(farm, ROCK);
+		const cut = drawnOn(view.object, ROCK.tx, ROCK.tz);
+		expect(cut.ground).toBe(1);
+		expect(cut.standing).toBeGreaterThan(0);
+		expect(cut.standing).toBeLessThan(before.standing);
+		farm.work(ROCK.tx, ROCK.tz);
+		view.showTile(farm, ROCK);
+		expect(drawnOn(view.object, ROCK.tx, ROCK.tz)).toEqual({ standing: 0, ground: 1 });
+		expect(drawnOn(view.object, WEEDS.tx, WEEDS.tz).ground).toBe(0);
+	});
+
+	it("is shown as a save left it", () => {
+		const farm = new Farm();
+		farm.work(WEEDS.tx, WEEDS.tz);
+		const view = new FarmView(loadedArt);
+		view.show(farm);
+		expect(drawnOn(view.object, WEEDS.tx, WEEDS.tz)).toEqual({ standing: 0, ground: 1 });
+		expect(drawnOn(view.object, ROCK.tx, ROCK.tz).ground).toBe(0);
+	});
+
+	it("shows land opened during the game right up to the edge of the farm, from every side", () => {
+		const farm = new Farm();
+		const view = new FarmView(loadedArt);
+		const scene = new Scene();
+		scene.background = new Color(0xff00ff);
+		scene.add(view.object);
+		const gl = new WebGLRenderer();
+		renderer = gl;
+		gl.setSize(4, 4);
+		// 真上から、ごく狭い所だけを見る。光を置かないので地面は黒く、何もない所は背景の色になる。
+		const camera = new OrthographicCamera(-0.05, 0.05, 0.05, -0.05, 0.1, 20);
+		const pixel = new Uint8Array(4);
+		const isBare = ({ x, z }: { x: number; z: number }, up: Vector3): boolean => {
+			camera.up.copy(up);
+			camera.position.set(x, 10, z);
+			camera.lookAt(x, 0, z);
+			gl.render(scene, camera);
+			const context = gl.getContext();
+			context.readPixels(2, 2, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+			return pixel[0] === 255;
+		};
+		// 遊び始めと同じく、手つかずの荒れ地を先に描いてから、全部のマスを開く。
+		expect(isBare(tileCenter(ROCK.tx, ROCK.tz), new Vector3(0, 0, -1))).toBe(true);
+		const corners: { x: number; z: number }[] = [];
+		TILES.forEach((row, tz) => {
+			row.forEach((tile, tx) => {
+				if (tile.ground !== "wild" || tile.deco === null) return;
+				while (farm.work(tx, tz) !== null);
+				const { x, z } = tileCenter(tx, tz);
+				for (const dx of [-0.4, 0.4]) for (const dz of [-0.4, 0.4]) corners.push({ x: x + dx, z: z + dz });
+			});
+		});
+		view.show(farm);
+		// 向きごとに、いちばん外にある角を見る。画面の上をその向きに合わせ、農場の残りを画面の下へ外す。
+		const missing = Array.from({ length: 72 }, (_, step) => step * 5).filter((degrees) => {
+			const angle = (degrees * Math.PI) / 180;
+			const out = new Vector3(Math.cos(angle), 0, Math.sin(angle));
+			const reach = ({ x, z }: { x: number; z: number }) => x * out.x + z * out.z;
+			const outermost = corners.reduce((best, corner) => (reach(corner) > reach(best) ? corner : best));
+			return isBare(outermost, out);
+		});
+		expect(missing).toEqual([]);
+	});
+
+	it("frames the tile to work on, and nothing when there is none", () => {
+		const view = new FarmView(loadedArt);
+		const mark = markOf(view.object);
+		expect(mark.visible).toBe(false);
+		view.mark(ROCK);
+		expect(mark.visible).toBe(true);
+		const { x, z } = tileCenter(ROCK.tx, ROCK.tz);
+		expect([mark.position.x, mark.position.z]).toEqual([x, z]);
+		expect(mark.position.y).toBeGreaterThan(heightAt(x, z));
+		view.mark(null);
+		expect(mark.visible).toBe(false);
 	});
 });
 

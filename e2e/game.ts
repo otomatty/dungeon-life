@@ -2,7 +2,7 @@
 // 「何ミリ秒待つ」とは書かない。ソフトウェア描画は遅いので、画面の状態が変わるのを待つ。
 import { expect, type Locator, type Page } from "@playwright/test";
 import { tileCenter } from "../src/client/game/map.ts";
-import { SAVE_VERSION, type Facing, type SaveData } from "../src/shared/save.ts";
+import { SAVE_VERSION, type Facing, type Material, type SaveData } from "../src/shared/save.ts";
 
 /** 町の名前(迷宮にいるあいだは別の名前が出る)。 */
 export const VILLAGE_NAME = "崖のふもとの村";
@@ -34,6 +34,8 @@ export function makeSave(
 		gold: 0,
 		bestFloor: 0,
 		clears: 0,
+		land: [],
+		materials: { grass: 0, stone: 0, wood: 0 },
 		...rest,
 	};
 }
@@ -87,6 +89,8 @@ export const ui = {
 	dialogue: (page: Page): Locator => page.locator("#dialogue"),
 	toast: (page: Page): Locator => page.locator("#toast"),
 	gold: (page: Page): Locator => page.locator("#purse-gold"),
+	/** 荒れ地を開いて手に入れた物の数。 */
+	material: (page: Page, material: Material): Locator => page.locator(`#materials [data-material="${material}"]`),
 };
 
 /** 主人公の位置(ワールドの座標)。町でだけ書かれる。 */

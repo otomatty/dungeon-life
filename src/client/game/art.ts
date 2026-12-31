@@ -1,6 +1,7 @@
 import type { Texture } from "three";
 import brambleUrl from "../assets/bramble.png";
 import bushUrl from "../assets/bush.png";
+import clearedUrl from "../assets/cleared.png";
 import deadTreeUrl from "../assets/dead-tree.png";
 import doorUrl from "../assets/door.png";
 import flowersRedUrl from "../assets/flowers-red.png";
@@ -15,6 +16,7 @@ import rockUrl from "../assets/rock.png";
 import roofSlateUrl from "../assets/roof-slate.png";
 import roofTerracottaUrl from "../assets/roof-terracotta.png";
 import stumpUrl from "../assets/stump.png";
+import tileMarkUrl from "../assets/tile-mark.png";
 import treeAutumnUrl from "../assets/tree-autumn.png";
 import treeBUrl from "../assets/tree-b.png";
 import treeUrl from "../assets/tree.png";
@@ -93,6 +95,7 @@ import kitWalkYoungManUrl from "../assets/kit/walk-young-man.png";
 import kitWalkYoungWomanUrl from "../assets/kit/walk-young-woman.png";
 import kitWaterUrl from "../assets/kit/water.png";
 import kitWellUrl from "../assets/kit/well.png";
+import type { Material } from "../../shared/save.ts";
 import type { Biome, ItemKind, MobKind } from "./dungeon/content.ts";
 import type { NpcLook } from "./map.ts";
 import { softTexture, spriteTexture, tileTexture } from "./texture.ts";
@@ -136,7 +139,7 @@ export interface StripArt extends SpriteArt {
 	frames: number;
 }
 
-export type IconName = ItemKind | "gold" | "bag";
+export type IconName = ItemKind | Material | "gold" | "bag";
 
 /** The three textures a dungeon is built from. They repeat every KIT_TEXTURE_SPAN units. */
 export interface DungeonTextures {
@@ -157,7 +160,7 @@ export interface Art {
 	/** Monsters: four frames each (standing, moving, attacking, hurt). The two bosses have one. */
 	mobs: Record<MobKind, StripArt>;
 	dungeon: Record<Biome, DungeonTextures>;
-	/** Addresses of the small pictures the screen furniture shows: the things in the bag, gold, the bag itself. */
+	/** Addresses of the small pictures the screen furniture shows: the things in the bag, what the land yields, gold, the bag itself. */
 	icons: Record<IconName, string>;
 	/** Ground of the town: repeating textures, two units wide and two deep. */
 	ground: {
@@ -173,6 +176,8 @@ export interface Art {
 		planks: Texture;
 		/** Wasteland that nobody has cleared yet. */
 		wild: Texture;
+		/** The same ground once the weeds are cut: young grass with bare earth showing through. */
+		cleared: Texture;
 		/** Where the river drops, and the foam below. */
 		waterfall: Texture;
 		/** Two units wide and two deep. */
@@ -194,6 +199,8 @@ export interface Art {
 		bramble: SpriteArt;
 		stump: SpriteArt;
 		deadTree: SpriteArt;
+		/** Lies on the ground around the tile the hero is about to work on. */
+		tileMark: SpriteArt;
 		barrel: SpriteArt;
 		crate: SpriteArt;
 		well: SpriteArt;
@@ -324,6 +331,7 @@ export async function loadArt(): Promise<Art> {
 			rockWall: tile(rockWallUrl),
 			planks: tile(planksUrl),
 			wild: tile(wildUrl),
+			cleared: tile(clearedUrl),
 			waterfall: tile(waterfallUrl),
 			water: tile(kitWaterUrl),
 			wallGround: tile(wallGroundUrl),
@@ -342,6 +350,7 @@ export async function loadArt(): Promise<Art> {
 			bramble: sprite(brambleUrl),
 			stump: sprite(stumpUrl),
 			deadTree: sprite(deadTreeUrl),
+			tileMark: sprite(tileMarkUrl),
 			barrel: kitSprite(kitBarrelUrl),
 			crate: kitSprite(kitCrateUrl),
 			well: kitSprite(kitWellUrl),
@@ -373,6 +382,9 @@ export async function loadArt(): Promise<Art> {
 			bread: kitIconBreadUrl,
 			torch: kitIconTorchUrl,
 			recall: kitIconRecallUrl,
+			grass: weedsUrl,
+			stone: rockUrl,
+			wood: stumpUrl,
 			gold: kitIconGoldUrl,
 			bag: kitIconBagUrl,
 		},

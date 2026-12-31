@@ -24,6 +24,7 @@ const images: Record<string, Img> = {
 	"rock-wall": tiles.rockWall(41),
 	planks: tiles.planks(51),
 	wild: tiles.wild(61),
+	cleared: tiles.cleared(62),
 	waterfall: tiles.waterfall(71),
 	// Buildings
 	"wall-ground": tiles.wallGround(71),
@@ -46,6 +47,7 @@ const images: Record<string, Img> = {
 	bramble: sprites.bramble(162),
 	stump: sprites.stump(163),
 	"dead-tree": sprites.deadTree(164),
+	"tile-mark": tiles.tileMark(),
 	"light-ray": sprites.lightRay(),
 };
 

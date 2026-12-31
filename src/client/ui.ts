@@ -1,3 +1,4 @@
+import { MATERIALS, type Materials } from "../shared/save.ts";
 import type { IconName } from "./game/art.ts";
 import { TEXT, type Conversation } from "./game/content.ts";
 import { ITEM_KINDS, ITEMS, MOBS, type ItemKind } from "./game/dungeon/content.ts";
@@ -86,7 +87,7 @@ function icon(name: IconName): HTMLImageElement {
 }
 
 function isIconName(name: string | undefined): name is IconName {
-	return name === "gold" || name === "bag" || ITEM_KINDS.some((item) => item === name);
+	return ["gold", "bag", ...MATERIALS, ...ITEM_KINDS].some((known) => known === name);
 }
 
 const percent = (value: number, max: number) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
@@ -136,6 +137,7 @@ export class Ui {
 	private readonly turn = element("stat-turn", HTMLElement);
 	private readonly gold = element("stat-gold", HTMLElement);
 	private readonly purse = element("purse-gold", HTMLElement);
+	private readonly materials = element("materials", HTMLElement);
 	private readonly chips = element("chips", HTMLElement);
 	private readonly lightChip = element("chip-light", HTMLElement);
 	private readonly xpGauge = new Gauge("gauge-xp");
@@ -232,6 +234,15 @@ export class Ui {
 	/** Gold kept in town. */
 	setPurse(gold: number) {
 		this.purse.textContent = `${gold.toLocaleString()} G`;
+	}
+
+	/** What the hero gathered while clearing the wasteland. Nothing is shown before the first piece. */
+	setMaterials(materials: Materials) {
+		this.materials.hidden = MATERIALS.every((material) => materials[material] === 0);
+		for (const material of MATERIALS) {
+			const count = this.materials.querySelector(`[data-material="${material}"]`);
+			if (count !== null) count.textContent = materials[material].toLocaleString();
+		}
 	}
 
 	setStatus(status: Status) {
@@ -390,8 +401,8 @@ export class Ui {
 		while (this.logBox.childElementCount > LOG_LINES) this.logBox.firstElementChild?.remove();
 	}
 
-	/** Shows a number that drifts up from a point on the screen (damage dealt, taken or healed). */
-	float(xPx: number, yPx: number, text: string, kind: "hit" | "hurt" | "heal") {
+	/** Shows a few words that drift up from a point on the screen (damage dealt, taken or healed; something gathered). */
+	float(xPx: number, yPx: number, text: string, kind: "hit" | "hurt" | "heal" | "gain") {
 		const label = create("span", text);
 		label.className = `is-${kind}`;
 		label.style.left = `${xPx}px`;

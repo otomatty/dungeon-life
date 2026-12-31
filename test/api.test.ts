@@ -1,19 +1,22 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import migration from "../migrations/0001_create_saves.sql?raw";
-import type { SaveData } from "../src/shared/save.ts";
+import { Farm } from "../src/client/game/farm.ts";
+import { SAVE_VERSION, type SaveData } from "../src/shared/save.ts";
 import app from "../src/worker/index.ts";
 
 // These tests run inside the Workers runtime against a local D1 database.
 
 const save: SaveData = {
-	version: 2,
+	version: SAVE_VERSION,
 	player: { x: 1.5, z: -2.25, facing: "left" },
 	timeOfDay: "night",
 	playTimeSec: 42,
 	gold: 120,
 	bestFloor: 2,
 	clears: 0,
+	land: ["", "..oc"],
+	materials: { grass: 2, stone: 0, wood: 0 },
 };
 
 function request(path: string, init?: RequestInit): Promise<Response> {
@@ -50,6 +53,19 @@ describe("save API", () => {
 		const loaded = await request(`/api/saves/${playerId}`);
 		expect(loaded.status).toBe(200);
 		expect(await loaded.json()).toMatchObject({ save });
+	});
+
+	it("has room for a farm that is cleared to the last tile", async () => {
+		const farm = new Farm();
+		farm.tiles.forEach((row, tz) => {
+			row.forEach((_tile, tx) => {
+				while (farm.work(tx, tz) !== null);
+			});
+		});
+		const cleared = { ...save, land: farm.draw(), materials: farm.materials };
+		const playerId = crypto.randomUUID();
+		expect((await put(`/api/saves/${playerId}`, JSON.stringify(cleared))).status).toBe(200);
+		expect(await (await request(`/api/saves/${playerId}`)).json()).toMatchObject({ save: cleared });
 	});
 
 	it("overwrites an earlier save for the same player", async () => {

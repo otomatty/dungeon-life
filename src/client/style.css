@@ -318,6 +318,20 @@ button {
 	height: 1.5em;
 }
 
+#materials {
+	font-variant-numeric: tabular-nums;
+}
+
+#materials img {
+	width: 1.5em;
+	height: 1.5em;
+	object-fit: contain;
+}
+
+#materials b + img {
+	margin-left: 0.4em;
+}
+
 #tools {
 	display: flex;
 	gap: 0.5em;
@@ -494,6 +508,10 @@ button {
 
 #floaters .is-heal {
 	color: #8fe08a;
+}
+
+#floaters .is-gain {
+	color: var(--gold);
 }
 
 @keyframes float-up {
@@ -989,6 +1007,7 @@ button {
 /* ---------- Town and dungeon show different furniture ---------- */
 
 body.in-dungeon #purse,
+body.in-dungeon #materials,
 body.in-dungeon #tools,
 body.in-dungeon #camera-panel {
 	display: none;

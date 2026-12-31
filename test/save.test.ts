@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isPlayerId, parseSaveData, type SaveData } from "../src/shared/save.ts";
+import { isPlayerId, parseSaveData, SAVE_VERSION, type SaveData } from "../src/shared/save.ts";
 
 const valid: SaveData = {
-	version: 2,
+	version: SAVE_VERSION,
 	player: { x: -0.5, z: 5.5, facing: "down" },
 	timeOfDay: "night",
 	playTimeSec: 120,
 	gold: 340,
 	bestFloor: 3,
 	clears: 0,
+	land: ["", "..oc", "o"],
+	materials: { grass: 4, stone: 1, wood: 0 },
 };
+const NOTHING_CLEARED = { land: [], materials: { grass: 0, stone: 0, wood: 0 } };
 
 describe("parseSaveData", () => {
 	it("accepts a valid save", () => {
@@ -17,8 +20,19 @@ describe("parseSaveData", () => {
 	});
 
 	it("brings a version 1 save up to date", () => {
-		const { gold: _gold, bestFloor: _bestFloor, clears: _clears, ...old } = valid;
-		expect(parseSaveData({ ...old, version: 1 })).toEqual({ ...valid, gold: 0, bestFloor: 0, clears: 0 });
+		const { player, timeOfDay, playTimeSec } = valid;
+		expect(parseSaveData({ version: 1, player, timeOfDay, playTimeSec })).toEqual({
+			...valid,
+			...NOTHING_CLEARED,
+			gold: 0,
+			bestFloor: 0,
+			clears: 0,
+		});
+	});
+
+	it("brings a version 2 save up to date, with the wasteland untouched", () => {
+		const { land: _land, materials: _materials, ...old } = valid;
+		expect(parseSaveData({ ...old, version: 2 })).toEqual({ ...valid, ...NOTHING_CLEARED });
 	});
 
 	it("drops unknown keys", () => {
@@ -29,7 +43,7 @@ describe("parseSaveData", () => {
 	it.each([
 		["a non-object", "save"],
 		["null", null],
-		["an unknown version", { ...valid, version: 3 }],
+		["an unknown version", { ...valid, version: SAVE_VERSION + 1 }],
 		["negative gold", { ...valid, gold: -5 }],
 		["a floor that is not a whole number", { ...valid, bestFloor: 1.5 }],
 		["a missing player", { ...valid, player: undefined }],
@@ -38,6 +52,15 @@ describe("parseSaveData", () => {
 		["an unknown facing", { ...valid, player: { ...valid.player, facing: "north" } }],
 		["an unknown time of day", { ...valid, timeOfDay: "dusk" }],
 		["a negative play time", { ...valid, playTimeSec: -1 }],
+		["no land", { ...valid, land: undefined }],
+		["land that is not a drawing", { ...valid, land: "..oc" }],
+		["land with a row that is no text", { ...valid, land: ["o", 3] }],
+		["land with an unknown sign", { ...valid, land: ["..x"] }],
+		["land with too long a row", { ...valid, land: ["o".repeat(201)] }],
+		["land with too many rows", { ...valid, land: Array.from({ length: 201 }, () => "o") }],
+		["no materials", { ...valid, materials: undefined }],
+		["a material that is not counted", { ...valid, materials: { grass: 1, stone: 1 } }],
+		["less than none of a material", { ...valid, materials: { grass: -1, stone: 0, wood: 0 } }],
 	])("rejects %s", (_name, input) => {
 		expect(parseSaveData(input)).toBeNull();
 	});
