@@ -69,8 +69,10 @@ export interface Task {
 	done: number;
 }
 
+/** How many steps there may be in one list. */
 const MAX_STEPS = 100;
-const steps: Check<Step[]> = (value) => list(step, MAX_STEPS)(value);
+/** How deep lists may stand inside one another, the plan itself being the first. Without an end to it, a broken save could use up the stack. */
+const MAX_DEPTH = 10;
 
 const workStep = object<WorkStep>({
 	do: oneOf(WORKS),
@@ -83,17 +85,24 @@ const workStep = object<WorkStep>({
 		),
 	),
 });
-const repeatStep = object<RepeatStep>({ do: oneOf(["repeat"]), times: nullable(count), steps });
 const question: Check<Question> = either(
 	object<Extract<Question, { is: "full" }>>({ is: oneOf(["full"]), building: id }),
 	object<Extract<Question, { item: string }>>({ is: oneOf(["atLeast", "below"]), building: id, item: id, count }),
 );
-const ifStep = object<IfStep>({ do: oneOf(["if"]), when: question, steps, otherwise: steps });
-const step: Check<Step> = either(workStep, either(repeatStep, ifStep));
+/** A list whose own steps may hold lists of the kind given. */
+const holding = (inner: Check<Step[]>): Check<Step[]> => {
+	const repeatStep = object<RepeatStep>({ do: oneOf(["repeat"]), times: nullable(count), steps: inner });
+	const ifStep = object<IfStep>({ do: oneOf(["if"]), when: question, steps: inner, otherwise: inner });
+	return list(either(workStep, either(repeatStep, ifStep)), MAX_STEPS);
+};
+
+/** The innermost list holds nothing but work. */
+let steps: Check<Step[]> = list(workStep, MAX_STEPS);
+for (let depth = 1; depth < MAX_DEPTH; depth++) steps = holding(steps);
 
 export const plan = object<Plan>({ id, steps });
 export const task = object<Task>({
 	plan: id,
-	marks: list(object<Mark>({ step: count, round: count, otherwise: flag }), MAX_STEPS),
+	marks: list(object<Mark>({ step: count, round: count, otherwise: flag }), MAX_DEPTH),
 	done: count,
 });

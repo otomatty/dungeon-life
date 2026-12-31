@@ -35,6 +35,17 @@ function withValue(part: unknown, [name, ...rest]: readonly string[], value: unk
 	return Array.isArray(part) ? entries.map(([, entry]) => entry) : Object.fromEntries(entries);
 }
 
+/**
+ * A plan with so many lists inside one another. It is read from text, as a save is:
+ * putting a very deep one together would itself take a deep stack.
+ */
+function nestedPlan(lists: number): unknown {
+	const inner = lists - 1;
+	return JSON.parse(
+		`{"id":"p1","steps":[${'{"do":"repeat","times":null,"steps":['.repeat(inner)}${"]}".repeat(inner)}]}`,
+	);
+}
+
 describe("a save of an earlier version", () => {
 	it("from version 1, before the dungeon, goes on with nothing in the purse", () => {
 		expect(parseSaveData(v1)).toEqual({
@@ -163,6 +174,13 @@ describe("a save of this version", () => {
 		["expedition.items", null],
 	])("is refused when %s is %j", (path, value) => {
 		expect(parseSaveData(withValue(v4, path.split("."), value))).toBeNull();
+	});
+
+	it("takes a plan with lists ten deep, and refuses any deeper one without running out of stack", () => {
+		const read = (lists: number) => parseSaveData(withValue(v4, ["village", "plans", "0"], nestedPlan(lists)));
+		expect(read(10)?.village.plans[0]).toEqual(nestedPlan(10));
+		expect(read(11)).toBeNull();
+		expect(read(20_000)).toBeNull();
 	});
 
 	it.each([["save"], [null], [undefined], [[]], [{}]])("is not %j", (input) => {
