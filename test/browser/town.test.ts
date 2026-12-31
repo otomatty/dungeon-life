@@ -6,6 +6,7 @@ import {
 	Mesh,
 	MeshBasicMaterial,
 	MeshLambertMaterial,
+	OrthographicCamera,
 	PerspectiveCamera,
 	Raycaster,
 	Scene,
@@ -295,25 +296,48 @@ describe("the wasteland", () => {
 		expect(drawnOn(view.object, ROCK.tx, ROCK.tz).ground).toBe(0);
 	});
 
-	it("still covers every tile to its corners, though it was first drawn with no ground showing", () => {
-		const { object } = new FarmView(loadedArt);
+	it("shows land opened during the game right up to the edge of the farm, from every side", () => {
+		const farm = new Farm();
+		const view = new FarmView(loadedArt);
 		const scene = new Scene();
-		scene.add(object);
-		renderer = new WebGLRenderer();
-		renderer.setSize(4, 4);
-		// 描くかどうかを決める範囲(境界球)は、最初に描くときに 1 回だけ計算される。
-		renderer.render(scene, new PerspectiveCamera());
-		const grounds = object.children.find((child) => child instanceof InstancedMesh);
-		if (!(grounds instanceof InstancedMesh)) throw new Error("開いた地面のメッシュがありません。");
-		const outside = TILES.flatMap((row, tz) =>
-			row.flatMap((tile, tx) => {
-				if (tile.ground !== "wild" || tile.deco === null) return [];
+		scene.background = new Color(0xff00ff);
+		scene.add(view.object);
+		const gl = new WebGLRenderer();
+		renderer = gl;
+		gl.setSize(4, 4);
+		// 真上から、ごく狭い所だけを見る。光を置かないので地面は黒く、何もない所は背景の色になる。
+		const camera = new OrthographicCamera(-0.05, 0.05, 0.05, -0.05, 0.1, 20);
+		const pixel = new Uint8Array(4);
+		const isBare = ({ x, z }: { x: number; z: number }, up: Vector3): boolean => {
+			camera.up.copy(up);
+			camera.position.set(x, 10, z);
+			camera.lookAt(x, 0, z);
+			gl.render(scene, camera);
+			const context = gl.getContext();
+			context.readPixels(2, 2, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+			return pixel[0] === 255;
+		};
+		// 遊び始めと同じく、手つかずの荒れ地を先に描いてから、全部のマスを開く。
+		expect(isBare(tileCenter(ROCK.tx, ROCK.tz), new Vector3(0, 0, -1))).toBe(true);
+		const corners: { x: number; z: number }[] = [];
+		TILES.forEach((row, tz) => {
+			row.forEach((tile, tx) => {
+				if (tile.ground !== "wild" || tile.deco === null) return;
+				while (farm.work(tx, tz) !== null);
 				const { x, z } = tileCenter(tx, tz);
-				const corners = [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].map((dz) => new Vector3(x + dx, tile.height, z + dz)));
-				return corners.every((corner) => grounds.boundingSphere?.containsPoint(corner) === true) ? [] : [{ tx, tz }];
-			}),
-		);
-		expect(outside).toEqual([]);
+				for (const dx of [-0.4, 0.4]) for (const dz of [-0.4, 0.4]) corners.push({ x: x + dx, z: z + dz });
+			});
+		});
+		view.show(farm);
+		// 向きごとに、いちばん外にある角を見る。画面の上をその向きに合わせ、農場の残りを画面の下へ外す。
+		const missing = Array.from({ length: 72 }, (_, step) => step * 5).filter((degrees) => {
+			const angle = (degrees * Math.PI) / 180;
+			const out = new Vector3(Math.cos(angle), 0, Math.sin(angle));
+			const reach = ({ x, z }: { x: number; z: number }) => x * out.x + z * out.z;
+			const outermost = corners.reduce((best, corner) => (reach(corner) > reach(best) ? corner : best));
+			return isBare(outermost, out);
+		});
+		expect(missing).toEqual([]);
 	});
 
 	it("frames the tile to work on, and nothing when there is none", () => {
