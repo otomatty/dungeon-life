@@ -3,7 +3,8 @@ import { bodyLimit } from "hono/body-limit";
 import { isPlayerId, parseSaveData } from "../shared/save.ts";
 import { loadSave, storeSave } from "./saves.ts";
 
-const MAX_SAVE_BYTES = 4 * 1024;
+/** Room for the largest village there can be (see docs/save.md). A page that is being closed can send no more than 64 KiB. */
+const MAX_SAVE_BYTES = 64 * 1024;
 
 const app = new Hono<{ Bindings: Env }>().basePath("/api");
 

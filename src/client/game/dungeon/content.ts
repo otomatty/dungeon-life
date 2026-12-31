@@ -118,6 +118,8 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
 };
 
 export const DUNGEON = {
+	/** What a save knows it by. */
+	id: "mossyRuins",
 	name: "苔むす遺跡",
 	/** Deepest floor that can be reached for now. A boss waits on every fifth floor. */
 	floors: 10,

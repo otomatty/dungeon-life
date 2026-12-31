@@ -1,23 +1,59 @@
 import { env, exports } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import migration from "../migrations/0001_create_saves.sql?raw";
-import { Farm } from "../src/client/game/farm.ts";
-import { SAVE_VERSION, type SaveData } from "../src/shared/save.ts";
+import { MAP_DEPTH, MAP_WIDTH } from "../src/client/game/map.ts";
+import { newGame } from "../src/client/game/newGame.ts";
+import type { Step } from "../src/shared/plan.ts";
+import { parseSaveData, type SaveData } from "../src/shared/save.ts";
 import app from "../src/worker/index.ts";
+import v3 from "./saves/v3.json";
+import v4 from "./saves/v4.json";
 
 // These tests run inside the Workers runtime against a local D1 database.
 
-const save: SaveData = {
-	version: SAVE_VERSION,
-	player: { x: 1.5, z: -2.25, facing: "left" },
-	timeOfDay: "night",
-	playTimeSec: 42,
-	gold: 120,
-	bestFloor: 2,
-	clears: 0,
-	land: ["", "..oc"],
-	materials: { grass: 2, stone: 0, wood: 0 },
-};
+const save = v4;
+
+const many = <T>(length: number, make: (index: number) => T) => Array.from({ length }, (_, index) => make(index));
+const drawing = (sign: string) => many(MAP_DEPTH, () => sign.repeat(MAP_WIDTH));
+
+/** The largest village the design allows (docs/world.md), with every tile of the map in use and everyone at work. */
+function fullestVillage(): SaveData {
+	const items = Object.fromEntries(many(12, (index) => [`goodsNumber${index}`, 1000 + index]));
+	const at = { tx: 50, tz: 25, width: 10, depth: 10 };
+	const steps: Step[] = many(20, () => ({ do: "water", item: "goodsNumber1", count: 100, at }));
+	const task = { plan: "p10", marks: many(4, () => ({ step: 10, round: 1000, otherwise: false })), done: 10 };
+	return {
+		...newGame(0x7fffffff),
+		items,
+		gear: many(20, (index) => ({ kind: `gearNumber${index}`, plus: 10, worn: false })),
+		land: { ground: drawing("o"), crops: drawing("w"), growth: drawing("9"), soil: drawing("9") },
+		village: {
+			stage: 6,
+			districts: many(6, (index) => `districtNumber${index}`),
+			buildings: many(30, (index) => ({
+				id: `b${index}`,
+				kind: "watermill",
+				place: { tx: 50, tz: 25, turned: false },
+				level: 3,
+				work: 100,
+				items: { wheat: 1000, flour: 1000, bread: 1000 },
+			})),
+			residents: many(12, (index) => ({
+				id: `residentNumber${index}`,
+				x: -12.345678901234567,
+				z: -12.345678901234567,
+				facing: "right",
+				home: `b${index}`,
+				skills: { till: 5, sow: 5, water: 5, reap: 5, grind: 5, bake: 5 },
+				items: { wheat: 1000 },
+				task,
+			})),
+			plans: many(12, (index) => ({ id: `p${index}`, steps })),
+			trades: many(50, () => ({ day: 1000, item: "goodsNumber1", count: 1000, gold: 100_000 })),
+			encyclopedia: many(60, (index) => `anEntryOfTheEncyclopedia${index}`),
+		},
+	};
+}
 
 function request(path: string, init?: RequestInit): Promise<Response> {
 	return exports.default.fetch(new Request(`https://game.example${path}`, init));
@@ -55,17 +91,22 @@ describe("save API", () => {
 		expect(await loaded.json()).toMatchObject({ save });
 	});
 
-	it("has room for a farm that is cleared to the last tile", async () => {
-		const farm = new Farm();
-		farm.tiles.forEach((row, tz) => {
-			row.forEach((_tile, tx) => {
-				while (farm.work(tx, tz) !== null);
-			});
-		});
-		const cleared = { ...save, land: farm.draw(), materials: farm.materials };
+	it("has room for the fullest village there can be", async () => {
+		const village = fullestVillage();
 		const playerId = crypto.randomUUID();
-		expect((await put(`/api/saves/${playerId}`, JSON.stringify(cleared))).status).toBe(200);
-		expect(await (await request(`/api/saves/${playerId}`)).json()).toMatchObject({ save: cleared });
+		expect((await put(`/api/saves/${playerId}`, JSON.stringify(village))).status).toBe(200);
+		expect(await (await request(`/api/saves/${playerId}`)).json()).toMatchObject({ save: village });
+	});
+
+	it("brings a save that was stored by an earlier version up to date", async () => {
+		const playerId = crypto.randomUUID();
+		await env.DB.prepare("INSERT INTO saves (player_id, data, updated_at) VALUES (?1, ?2, ?3)")
+			.bind(playerId, JSON.stringify(v3), "2026-12-30T00:00:00.000Z")
+			.run();
+		expect(await (await request(`/api/saves/${playerId}`)).json()).toEqual({
+			save: parseSaveData(v3),
+			updatedAt: "2026-12-30T00:00:00.000Z",
+		});
 	});
 
 	it("overwrites an earlier save for the same player", async () => {
@@ -120,7 +161,7 @@ describe("save API", () => {
 	});
 
 	it("rejects an oversized body", async () => {
-		const response = await put(`/api/saves/${crypto.randomUUID()}`, JSON.stringify({ padding: "x".repeat(8192) }));
+		const response = await put(`/api/saves/${crypto.randomUUID()}`, JSON.stringify({ padding: "x".repeat(64 * 1024) }));
 		expect(response.status).toBe(413);
 	});
 

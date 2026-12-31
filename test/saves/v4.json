@@ -1,0 +1,132 @@
+{
+	"version": 4,
+	"seed": 7,
+	"time": { "day": 31, "minute": 615 },
+	"playTimeSec": 10800,
+	"player": { "x": 12.5, "z": 4.5, "facing": "up" },
+	"gold": 1200,
+	"items": { "grass": 12, "stone": 3, "wood": 0, "wheat": 8 },
+	"gear": [
+		{ "kind": "sickle", "plus": 1, "worn": true },
+		{ "kind": "leatherCap", "plus": 0, "worn": false }
+	],
+	"land": {
+		"ground": ["", "..oc", "ooo"],
+		"crops": ["", "", "www"],
+		"growth": ["", "", "09z"],
+		"soil": ["", "", "975"]
+	},
+	"village": {
+		"stage": 3,
+		"districts": ["westHill", "lowerStreet", "square"],
+		"buildings": [
+			{ "id": "heroHouse", "kind": "house", "place": null, "level": 2, "work": 0, "items": {} },
+			{
+				"id": "b1",
+				"kind": "barn",
+				"place": { "tx": 52, "tz": 27, "turned": false },
+				"level": 1,
+				"work": 0,
+				"items": { "wheat": 40, "flour": 6 }
+			},
+			{
+				"id": "b2",
+				"kind": "watermill",
+				"place": { "tx": 41, "tz": 17, "turned": true },
+				"level": 0,
+				"work": 35,
+				"items": { "wood": 4 }
+			}
+		],
+		"residents": [
+			{
+				"id": "youngMan",
+				"x": 14.25,
+				"z": 5.5,
+				"facing": "right",
+				"home": "lowerHouse1",
+				"skills": { "till": 4, "reap": 5 },
+				"items": { "wheat": 3 },
+				"task": {
+					"plan": "p1",
+					"marks": [
+						{ "step": 1, "round": 12, "otherwise": false },
+						{ "step": 0, "round": 3, "otherwise": false },
+						{ "step": 1, "round": 0, "otherwise": true }
+					],
+					"done": 5
+				}
+			},
+			{
+				"id": "oldWoman",
+				"x": -20.5,
+				"z": 0.5,
+				"facing": "down",
+				"home": null,
+				"skills": {},
+				"items": {},
+				"task": null
+			}
+		],
+		"plans": [
+			{
+				"id": "p1",
+				"steps": [
+					{ "do": "till", "item": null, "count": null, "at": { "tx": 50, "tz": 25, "width": 4, "depth": 3 } },
+					{
+						"do": "repeat",
+						"times": 10,
+						"steps": [
+							{
+								"do": "if",
+								"when": { "is": "atLeast", "building": "b1", "item": "wheat", "count": 10 },
+								"steps": [
+									{ "do": "take", "item": "wheat", "count": 10, "at": { "building": "b1" } },
+									{ "do": "sell", "item": "wheat", "count": 10, "at": null }
+								],
+								"otherwise": [
+									{
+										"do": "reap",
+										"item": "wheat",
+										"count": null,
+										"at": { "tx": 50, "tz": 25, "width": 4, "depth": 3 }
+									},
+									{ "do": "put", "item": "wheat", "count": null, "at": { "building": "b1" } }
+								]
+							}
+						]
+					},
+					{
+						"do": "repeat",
+						"times": null,
+						"steps": [
+							{
+								"do": "if",
+								"when": { "is": "full", "building": "b1" },
+								"steps": [],
+								"otherwise": [{ "do": "carry", "item": null, "count": null, "at": { "building": "b1" } }]
+							}
+						]
+					}
+				]
+			}
+		],
+		"trades": [
+			{ "day": 28, "item": "wheat", "count": 10, "gold": 80 },
+			{ "day": 30, "item": "ironHoe", "count": 1, "gold": -45 }
+		],
+		"encyclopedia": ["fallowField", "tallyStick"]
+	},
+	"dungeons": { "mossyRuins": { "bestFloor": 10, "clears": 2 } },
+	"expedition": {
+		"dungeon": "mossyRuins",
+		"seed": 12345,
+		"floor": 6,
+		"turn": 812,
+		"hp": 31,
+		"food": 64,
+		"light": 40,
+		"gold": 95,
+		"items": { "potion": 1, "bread": 2, "torch": 1, "recall": 1 }
+	}
+}

@@ -2,7 +2,9 @@
 // 「何ミリ秒待つ」とは書かない。ソフトウェア描画は遅いので、画面の状態が変わるのを待つ。
 import { expect, type Locator, type Page } from "@playwright/test";
 import { tileCenter } from "../src/client/game/map.ts";
-import { SAVE_VERSION, type Facing, type Material, type SaveData } from "../src/shared/save.ts";
+import type { Material } from "../src/client/game/farm.ts";
+import { newGame } from "../src/client/game/newGame.ts";
+import type { Facing, SaveData } from "../src/shared/save.ts";
 
 /** 町の名前(迷宮にいるあいだは別の名前が出る)。 */
 export const VILLAGE_NAME = "崖のふもとの村";
@@ -19,6 +21,9 @@ export interface OpenOptions {
 	save?: SaveData;
 }
 
+/** テストで使う谷の種。どのマスに何が生えているかが決まる(新しく始めたゲームの種は毎回違う)。 */
+const VALLEY_SEED = 20261230;
+
 /** 町のマスの真ん中に主人公を置いたセーブを作る。他の項目は上書きできる。 */
 export function makeSave(
 	tile: { tx: number; tz: number },
@@ -26,18 +31,7 @@ export function makeSave(
 ): SaveData {
 	const { facing = "down", ...rest } = overrides;
 	const { x, z } = tileCenter(tile.tx, tile.tz);
-	return {
-		version: SAVE_VERSION,
-		player: { x, z, facing },
-		timeOfDay: "day",
-		playTimeSec: 0,
-		gold: 0,
-		bestFloor: 0,
-		clears: 0,
-		land: [],
-		materials: { grass: 0, stone: 0, wood: 0 },
-		...rest,
-	};
+	return { ...newGame(VALLEY_SEED), player: { x, z, facing }, ...rest };
 }
 
 /**

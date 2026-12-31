@@ -1,0 +1,11 @@
+{
+	"version": 3,
+	"player": { "x": 12.5, "z": 4.5, "facing": "up" },
+	"timeOfDay": "night",
+	"playTimeSec": 7200,
+	"gold": 1200,
+	"bestFloor": 10,
+	"clears": 2,
+	"land": ["", "..oc", "o"],
+	"materials": { "grass": 4, "stone": 1, "wood": 0 }
+}

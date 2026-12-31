@@ -1,6 +1,6 @@
 // In-game text. Kept apart from the game logic so it is easy to edit or translate.
 
-import type { Material } from "../../shared/save.ts";
+import type { Material } from "./farm.ts";
 import type { CameraSettings, Orientation } from "./camera.ts";
 
 export interface Conversation {

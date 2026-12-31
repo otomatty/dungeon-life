@@ -24,7 +24,6 @@ try {
 		mainButton: ui.mainButton,
 		secondButton: ui.secondButton,
 	});
-	const art = await loadArt();
 	// The localStorage getter itself can throw, so read it inside SaveClient's guarded calls.
 	const saves = new SaveClient(
 		{
@@ -35,10 +34,11 @@ try {
 		},
 		window.fetch.bind(window),
 	);
-	const game = new Game(canvas, art, ui, input, saves);
+	const [art, save] = await Promise.all([loadArt(), saves.load()]);
+	const game = new Game(canvas, art, ui, input, saves, save);
 	// oxlint-disable-next-line eslint/no-new -- 生成時に保存済みの設定を適用し、操作と画面回転のリスナーを登録する。
 	new CameraPanel(game);
-	await game.start();
+	game.start();
 } catch (error) {
 	console.error(error);
 	ui.showError(TEXT.startupError);

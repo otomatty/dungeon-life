@@ -32,7 +32,7 @@ export class Wanderer {
 		private readonly home: { x: number; z: number },
 		private readonly radius: number,
 		private readonly random: Random,
-		private readonly blocked?: Blocked,
+		private readonly blocked: Blocked,
 	) {
 		this.x = home.x;
 		this.z = home.z;

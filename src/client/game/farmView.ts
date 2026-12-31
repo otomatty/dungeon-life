@@ -1,7 +1,7 @@
 import { Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry } from "three";
 import type { Art } from "./art.ts";
 import type { Farm } from "./farm.ts";
-import { TILES, tileCenter, type Tile, type TilePos } from "./map.ts";
+import { groundHeight, tileCenter, type Tile, type TilePos, type Valley } from "./map.ts";
 import { createRandom } from "./random.ts";
 import { Copy, SpriteBatch } from "./spriteBatch.ts";
 
@@ -33,10 +33,11 @@ export class FarmView {
 	private readonly plots = new Map<string, Plot>();
 	private readonly frame: Mesh;
 
-	constructor(art: Art) {
+	/** `valley`: what grows where before the hero has done any work. */
+	constructor(art: Art, valley: Valley) {
 		const random = createRandom(2027);
 		const batch = new SpriteBatch();
-		TILES.forEach((row, tz) => {
+		valley.forEach((row, tz) => {
 			row.forEach((tile, tx) => {
 				if (tile.ground !== "wild" || tile.deco === null) return;
 				const { x, z } = tileCenter(tx, tz);
@@ -97,7 +98,7 @@ export class FarmView {
 		this.frame.visible = spot !== null;
 		if (spot === null) return;
 		const { x, z } = tileCenter(spot.tx, spot.tz);
-		this.frame.position.set(x, (TILES[spot.tz]?.[spot.tx]?.height ?? 0) + MARK_GAP, z);
+		this.frame.position.set(x, groundHeight(spot.tx, spot.tz) + MARK_GAP, z);
 	}
 }
 

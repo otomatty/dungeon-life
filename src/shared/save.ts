@@ -1,19 +1,32 @@
 // Save-data contract shared by the game client and the Worker API.
 // Both sides validate with parseSaveData, so a malformed payload is rejected
 // by the API and a corrupted save is ignored by the client.
+// What each part is for, and which issue fills it, is told in docs/save.md.
 
-export const SAVE_VERSION = 3;
+import {
+	count,
+	flag,
+	id,
+	isRecord,
+	list,
+	nullable,
+	number,
+	object,
+	oneOf,
+	REFUSED,
+	table,
+	text,
+	tileIndex,
+	whole,
+	type Check,
+} from "./checks.ts";
+import { plan, task, type Plan, type Task } from "./plan.ts";
+import { broughtUpToDate, SAVE_VERSION } from "./saveVersions.ts";
+
+export { SAVE_VERSION };
 
 export const FACINGS = ["down", "up", "left", "right"] as const;
 export type Facing = (typeof FACINGS)[number];
-
-export const TIMES_OF_DAY = ["day", "night"] as const;
-export type TimeOfDay = (typeof TIMES_OF_DAY)[number];
-
-/** What the hero gathers while clearing the wasteland. */
-export const MATERIALS = ["grass", "stone", "wood"] as const;
-export type Material = (typeof MATERIALS)[number];
-export type Materials = Readonly<Record<Material, number>>;
 
 /** The signs the cleared land is drawn with in a save, one for each tile. */
 export const LAND_SIGNS = {
@@ -24,111 +37,194 @@ export const LAND_SIGNS = {
 	open: "o",
 } as const;
 
+/** The land drawn like the map: a row for every row of tiles, a sign for every tile, "." where there is nothing to tell. */
+export type Drawing = readonly string[];
+
+/** How many there are of each kind of goods. */
+export type Items = Readonly<Record<string, number>>;
+
+export interface Spot {
+	x: number;
+	z: number;
+	facing: Facing;
+}
+
+export interface Building {
+	id: string;
+	kind: string;
+	/** Its north-west tile, and whether its ridge runs north to south. Null when it stood there from the start: the map knows where. */
+	place: { tx: number; tz: number; turned: boolean } | null;
+	/** 0 while it is being put up, 1 once it stands, and one more with every extension. */
+	level: number;
+	/** The work already put into its next level. */
+	work: number;
+	/** What is kept in it. */
+	items: Items;
+}
+
+export interface Resident extends Spot {
+	/** Who they are: their name, looks and talk are looked up by it. */
+	id: string;
+	/** The id of the building they live in. */
+	home: string | null;
+	/** How well they do each kind of work. Kinds left out they do like anyone else. */
+	skills: Readonly<Record<string, number>>;
+	/** What they carry. */
+	items: Items;
+	/** What they have been taught, and how far they have got. */
+	task: Task | null;
+}
+
+/** Goods sold, or bought when `gold` is less than nothing. */
+export interface Trade {
+	day: number;
+	item: string;
+	count: number;
+	gold: number;
+}
+
+/** A weapon, a suit of armour or the like. */
+export interface Gear {
+	kind: string;
+	/** How often the smith has made it better. */
+	plus: number;
+	worn: boolean;
+}
+
+/** The way down that was interrupted: how the hero came to the floor they were on. It begins again from there. */
+export interface Expedition {
+	dungeon: string;
+	seed: number;
+	floor: number;
+	turn: number;
+	hp: number;
+	food: number;
+	light: number;
+	gold: number;
+	items: Items;
+}
+
 export interface SaveData {
 	version: typeof SAVE_VERSION;
-	player: { x: number; z: number; facing: Facing };
-	timeOfDay: TimeOfDay;
+	/** Decides where trees and rocks stand. The valley is made from it again, so it is not in the save. */
+	seed: number;
+	/** `day`: how many days have gone by. The season follows from it. `minute`: of the day, from midnight. */
+	time: { day: number; minute: number };
 	playTimeSec: number;
+	player: Spot;
 	/** Gold brought back to town. */
 	gold: number;
-	/** Deepest dungeon floor reached so far. */
-	bestFloor: number;
-	/** How many times the dungeon's boss has been beaten. */
-	clears: number;
-	/** The land the hero has cleared, drawn like the map: a row for every row of tiles (see LAND_SIGNS). */
-	land: readonly string[];
-	materials: Materials;
+	/** What the hero has at hand. */
+	items: Items;
+	gear: readonly Gear[];
+	/** What has become of the land. See LAND_SIGNS for the ground. */
+	land: {
+		ground: Drawing;
+		/** A letter for the crop that grows on a tile. */
+		crops: Drawing;
+		/** For how many days it has grown, as a digit to base 36. */
+		growth: Drawing;
+		/** How rich the soil is, from 0 to 9. */
+		soil: Drawing;
+	};
+	village: {
+		/** The age the village has reached, from 1 to 6. */
+		stage: number;
+		/** Where the hero may build. */
+		districts: readonly string[];
+		/** What has been built, or changed since the start. */
+		buildings: readonly Building[];
+		residents: readonly Resident[];
+		plans: readonly Plan[];
+		/** The latest sales and purchases, the oldest first: prices follow from them. */
+		trades: readonly Trade[];
+		/** The entries that have been opened, in that order. */
+		encyclopedia: readonly string[];
+	};
+	/** For every dungeon the hero has been in: the deepest floor reached, and how often its boss has been beaten. */
+	dungeons: Readonly<Record<string, { bestFloor: number; clears: number }>>;
+	expedition: Expedition | null;
 }
 
 /** Response body of GET /api/saves/:playerId. A player who has never saved gets `save: null`. */
 export type SaveResponse = { save: SaveData; updatedAt: string } | { save: null; updatedAt: null };
 
-const MAX_COORDINATE = 1000;
 const MAX_PLAY_TIME_SEC = 60 * 60 * 24 * 365 * 10;
-const MAX_COUNT = 1_000_000_000;
-/** No map is larger than this, in tiles, either way. */
-const MAX_LAND_ROWS = 200;
-const LAND_ROW_PATTERN = /^[.co]{0,200}$/u;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const coordinate = number(-1000, 1000);
+const facing = oneOf(FACINGS);
+const items = table(count);
+const seed = whole(0, 0xffffffff);
+const drawing = (row: RegExp) => list(text(row), 200);
 
-function isNumberInRange(value: unknown, min: number, max: number): value is number {
-	return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
-}
+const building = object<Building>({
+	id,
+	kind: id,
+	place: nullable(object<{ tx: number; tz: number; turned: boolean }>({ tx: tileIndex, tz: tileIndex, turned: flag })),
+	level: count,
+	work: count,
+	items,
+});
 
-function isCount(value: unknown): value is number {
-	return isNumberInRange(value, 0, MAX_COUNT) && Number.isInteger(value);
-}
+const resident = object<Resident>({
+	id,
+	x: coordinate,
+	z: coordinate,
+	facing,
+	home: nullable(id),
+	skills: table(count),
+	items,
+	task: nullable(task),
+});
 
-function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
-	return typeof value === "string" && options.some((option) => option === value);
-}
-
-function parseLand(value: unknown): string[] | null {
-	if (!Array.isArray(value) || value.length > MAX_LAND_ROWS) return null;
-	const rows = value.filter((row): row is string => typeof row === "string" && LAND_ROW_PATTERN.test(row));
-	return rows.length === value.length ? rows : null;
-}
-
-function parseMaterials(value: unknown): Materials | null {
-	if (!isRecord(value)) return null;
-	const { grass, stone, wood } = value;
-	return isCount(grass) && isCount(stone) && isCount(wood) ? { grass, stone, wood } : null;
-}
-
-/** What a save lacks that was made before the game kept it. */
-const BEFORE_DUNGEON = { gold: 0, bestFloor: 0, clears: 0 };
-const BEFORE_CLEARING = { land: [], materials: { grass: 0, stone: 0, wood: 0 } };
-
-/** Adds what later versions keep to a save of an earlier one. Null when the version is unknown. */
-function broughtUpToDate(input: Record<string, unknown>): Record<string, unknown> | null {
-	switch (input["version"]) {
-		case 1:
-			return { ...input, ...BEFORE_DUNGEON, ...BEFORE_CLEARING };
-		case 2:
-			return { ...input, ...BEFORE_CLEARING };
-		case SAVE_VERSION:
-			return input;
-		default:
-			return null;
-	}
-}
+const saveData: Check<SaveData> = object<SaveData>({
+	version: (value) => (value === SAVE_VERSION ? SAVE_VERSION : REFUSED),
+	seed,
+	time: object<SaveData["time"]>({ day: count, minute: whole(0, 24 * 60 - 1) }),
+	playTimeSec: number(0, MAX_PLAY_TIME_SEC),
+	player: object<Spot>({ x: coordinate, z: coordinate, facing }),
+	gold: count,
+	items,
+	gear: list(object<Gear>({ kind: id, plus: count, worn: flag }), 200),
+	land: object<SaveData["land"]>({
+		ground: drawing(/^[.co]{0,200}$/u),
+		crops: drawing(/^[.a-z]{0,200}$/u),
+		growth: drawing(/^[.0-9a-z]{0,200}$/u),
+		soil: drawing(/^[.0-9]{0,200}$/u),
+	}),
+	village: object<SaveData["village"]>({
+		stage: whole(1, 6),
+		districts: list(id, 20),
+		buildings: list(building, 100),
+		residents: list(resident, 50),
+		plans: list(plan, 50),
+		trades: list(object<Trade>({ day: count, item: id, count, gold: whole(-1_000_000_000, 1_000_000_000) }), 200),
+		encyclopedia: list(id, 500),
+	}),
+	dungeons: table(object<{ bestFloor: number; clears: number }>({ bestFloor: count, clears: count })),
+	expedition: nullable(
+		object<Expedition>({
+			dungeon: id,
+			seed,
+			floor: count,
+			turn: count,
+			hp: count,
+			food: count,
+			light: count,
+			gold: count,
+			items,
+		}),
+	),
+});
 
 /**
  * Returns a clean SaveData (unknown keys dropped), or null when the input is invalid.
- * Saves from version 1, which had no dungeon yet, and version 2, in which no land could be
- * cleared yet, are brought up to date.
+ * Saves of earlier versions are brought up to date first.
  */
 export function parseSaveData(input: unknown): SaveData | null {
-	if (!isRecord(input)) return null;
-	const current = broughtUpToDate(input);
-	if (current === null) return null;
-	const { player, timeOfDay, playTimeSec, gold, bestFloor, clears } = current;
-	if (!isRecord(player)) return null;
-	const { x, z, facing } = player;
-	if (!isNumberInRange(x, -MAX_COORDINATE, MAX_COORDINATE)) return null;
-	if (!isNumberInRange(z, -MAX_COORDINATE, MAX_COORDINATE)) return null;
-	if (!isOneOf(facing, FACINGS)) return null;
-	if (!isOneOf(timeOfDay, TIMES_OF_DAY)) return null;
-	if (!isNumberInRange(playTimeSec, 0, MAX_PLAY_TIME_SEC)) return null;
-	if (!isCount(gold) || !isCount(bestFloor) || !isCount(clears)) return null;
-	const land = parseLand(current["land"]);
-	const materials = parseMaterials(current["materials"]);
-	if (land === null || materials === null) return null;
-	return {
-		version: SAVE_VERSION,
-		player: { x, z, facing },
-		timeOfDay,
-		playTimeSec,
-		gold,
-		bestFloor,
-		clears,
-		land,
-		materials,
-	};
+	const save = saveData(isRecord(input) ? broughtUpToDate(input) : null);
+	return save === REFUSED ? null : save;
 }
 
 /** Player IDs are lowercase UUIDs generated by the client with crypto.randomUUID(). */

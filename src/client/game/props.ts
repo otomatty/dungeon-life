@@ -15,6 +15,7 @@ import {
 import type { Art, SpriteArt } from "./art.ts";
 import { createHouses } from "./houses.ts";
 import {
+	blockedTiles,
 	CAMPFIRE,
 	DUNGEON_ENTRANCE,
 	groundHeight,
@@ -27,8 +28,8 @@ import {
 	PROPS,
 	SCENERY_MARGIN,
 	sceneryAt,
-	TILES,
 	tileCenter,
+	type Valley,
 } from "./map.ts";
 import { SpriteBatch } from "./spriteBatch.ts";
 import { createSpriteGeometry, createSpriteMaterials } from "./spriteMesh.ts";
@@ -42,7 +43,8 @@ export interface Props {
 	update(deltaSec: number, elapsedSec: number, night: number): void;
 }
 
-export function createProps(art: Art): Props {
+/** `valley`: what grows where. */
+export function createProps(art: Art, valley: Valley): Props {
 	const object = new Group();
 	const random = createRandom(2026);
 	const batch = new SpriteBatch();
@@ -57,7 +59,8 @@ export function createProps(art: Art): Props {
 		batch.add(tree, x + jitter(0.3), z + jitter(0.3), sceneryAt(tx, tz)?.height ?? 0, 0.9 + random() * 0.25);
 	};
 
-	TILES.forEach((row, tz) => {
+	const blocked = blockedTiles(valley);
+	valley.forEach((row, tz) => {
 		row.forEach((tile, tx) => {
 			// What grows in the wasteland goes away as the hero clears it, so farmView.ts draws it.
 			if (tile.ground === "wild") return;
@@ -89,7 +92,7 @@ export function createProps(art: Art): Props {
 					break;
 				case null:
 					// Tufts of long grass sprinkled over the open meadow.
-					if (tile.ground === "grass" && !isBlockedAt(x, z) && random() < 0.14) {
+					if (tile.ground === "grass" && !isBlockedAt(x, z, blocked) && random() < 0.14) {
 						batch.add(sprites.tuft, x + jitter(0.7), z + jitter(0.7), y);
 					}
 			}
