@@ -5,7 +5,8 @@
 
 このゲームは方向を作り直した。コードは以前の試作(町とダンジョン)から作り替えている途中。
 全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [docs/lore.md](docs/lore.md)([#62](https://github.com/otomatty/dungeon-life/issues/62))、土地と村の設計は [docs/world.md](docs/world.md)([#24](https://github.com/otomatty/dungeon-life/issues/24))、
-セーブに入れる物とその形は [docs/save.md](docs/save.md)([#25](https://github.com/otomatty/dungeon-life/issues/25))にある。
+セーブに入れる物とその形は [docs/save.md](docs/save.md)([#25](https://github.com/otomatty/dungeon-life/issues/25))、
+住民に教える段取りの設計は [docs/plan.md](docs/plan.md)([#72](https://github.com/otomatty/dungeon-life/issues/72))にある。
 
 ## 使う道具
 

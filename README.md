@@ -393,6 +393,7 @@ docs/autoplay.md     自動プレイの使い方と難易度の記録
 docs/lore.md         世界観の設定書
 docs/world.md        土地と村の設計書(図は docs/world/)
 docs/save.md         セーブデータの設計書
+docs/plan.md         段取り(住民に教える手順)の設計書(図は docs/plan/)
 scripts/
   art/               ドット絵を描いて PNG に書き出すスクリプト
   autoplay.ts        種を指定して迷宮の自動プレイをまとめて実行する
