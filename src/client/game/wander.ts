@@ -1,5 +1,5 @@
 import type { Facing } from "../../shared/save.ts";
-import { canStandAt, moveWithCollision, type Blocked } from "./map.ts";
+import { canStandAt, moveWithCollision, tileAt, type Blocked, type TilePos } from "./map.ts";
 import type { Random } from "./random.ts";
 
 // Townspeople who stroll about near the spot where they belong.
@@ -19,6 +19,8 @@ export function facingTowards(dx: number, dz: number): Facing {
 
 /** Someone who walks to a random spot near home, stands a while, and walks again. */
 export class Wanderer {
+	/** The hero has to walk around them. */
+	readonly letsPass = false;
 	x: number;
 	z: number;
 	facing: Facing = "down";
@@ -37,6 +39,10 @@ export class Wanderer {
 		this.x = home.x;
 		this.z = home.z;
 		this.rest = 0.5 + random() * 3;
+	}
+
+	get homeTile(): TilePos {
+		return tileAt(this.home.x, this.home.z);
 	}
 
 	/** `other`: where the hero is. Close to them the wanderer stands still and looks at them. */

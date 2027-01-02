@@ -489,6 +489,147 @@ describe("the dialogue", () => {
 	});
 });
 
+const choiceButtons = () => [...byId("dialogue-choices", HTMLElement).querySelectorAll("button")];
+const selected = () => choiceButtons().filter((button) => button.classList.contains("is-selected"));
+/** 2 行話してから、2 つの答えを出す会話。選んだ答えを `chosen` に残す。 */
+function ask(answer: { speaker: string; lines: string[] } | null = null) {
+	const chosen: string[] = [];
+	const choice = (label: string) => ({
+		label,
+		choose: () => {
+			chosen.push(label);
+			return answer;
+		},
+	});
+	const ui = new Ui();
+	ui.startDialogue({ speaker: "ミナ", lines: ["ねえ。", "手伝う？"], choices: [choice("うん"), choice("いいえ")] });
+	return { ui, chosen };
+}
+
+const tag = (id: string) => byId("tags", HTMLElement).querySelector<HTMLElement>(`[data-tag="${id}"]`);
+
+describe("the choices at the end of a talk", () => {
+	usePage();
+	it("are shown once the last line has been said, with the first one picked", () => {
+		const { ui } = ask();
+		ui.update(10);
+		expect(shown("dialogue-choices")).toBe(false);
+		ui.advanceDialogue();
+		expect(ui.choosing).toBe(false);
+		ui.update(10);
+		expect(ui.choosing).toBe(true);
+		expect(choiceButtons().map((button) => button.textContent)).toEqual(["うん", "いいえ"]);
+		expect(selected()).toEqual([choiceButtons()[0]]);
+		expect(shown("dialogue-next")).toBe(false);
+	});
+
+	it("are shown at once when the last line is hurried along", () => {
+		const { ui } = ask();
+		for (let times = 0; times < 3; times++) ui.advanceDialogue();
+		expect(text("dialogue-text")).toBe("手伝う？");
+		expect(ui.choosing).toBe(true);
+	});
+
+	it("are gone through with the keys, round and round, and taken with the button", () => {
+		const { ui, chosen } = ask();
+		ui.moveChoice(1);
+		for (let times = 0; times < 3; times++) ui.advanceDialogue();
+		ui.moveChoice(-1);
+		expect(selected()).toEqual([choiceButtons()[1]]);
+		ui.moveChoice(1);
+		ui.moveChoice(1);
+		ui.advanceDialogue();
+		expect(chosen).toEqual(["いいえ"]);
+		expect(ui.dialogueOpen).toBe(false);
+		expect(ui.choosing).toBe(false);
+	});
+
+	it("are taken with a tap on them, but not with one beside them", () => {
+		const { ui, chosen } = ask();
+		for (let times = 0; times < 3; times++) ui.advanceDialogue();
+		byId("dialogue", HTMLElement).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		expect(chosen).toEqual([]);
+		choiceButtons()[1]?.click();
+		expect(chosen).toEqual(["いいえ"]);
+		expect(ui.dialogueOpen).toBe(false);
+	});
+
+	it("lead on to an answer, which ends like any other talk", () => {
+		const { ui } = ask({ speaker: "ミナ", lines: ["ありがとう。"] });
+		for (let times = 0; times < 4; times++) ui.advanceDialogue();
+		expect(ui.dialogueOpen).toBe(true);
+		expect(ui.choosing).toBe(false);
+		ui.update(10);
+		expect(text("dialogue-text")).toBe("ありがとう。");
+		expect(shown("dialogue-next")).toBe(true);
+		ui.advanceDialogue();
+		expect(ui.dialogueOpen).toBe(false);
+	});
+});
+
+describe("the work of the village", () => {
+	usePage();
+	it("shows the cards someone has in mind, and which of them they are at", () => {
+		const ui = new Ui();
+		expect(shown("plan")).toBe(false);
+		const plan = { title: "若者の段取り", note: "2 / 6", cards: ["刈る 草", "置く 草"], current: 1 };
+		ui.setPlan(plan);
+		ui.setPlan({ ...plan });
+		expect(shown("plan")).toBe(true);
+		expect(text("plan-title")).toBe("若者の段取り");
+		expect(text("plan-count")).toBe("2 / 6");
+		const cards = [...byId("plan-cards", HTMLElement).children];
+		expect(cards.map((card) => card.textContent)).toEqual(["刈る 草", "置く 草"]);
+		expect(cards.map((card) => card.getAttribute("aria-current"))).toEqual([null, "step"]);
+		ui.setPlan(null);
+		expect(shown("plan")).toBe(false);
+	});
+
+	it("says how many people have stopped work, and nothing when nobody has", () => {
+		const ui = new Ui();
+		expect(shown("stopped")).toBe(false);
+		ui.setStopped(2);
+		expect(shown("stopped")).toBe(true);
+		expect(ui.stoppedButton.textContent).toBe("2人が手を止めている");
+		ui.setStopped(0);
+		expect(shown("stopped")).toBe(false);
+	});
+
+	it("hangs what people say and carry over their heads, and how full it is over a store", () => {
+		const ui = new Ui();
+		ui.setTags([
+			{ id: "yard", words: "", goods: { icon: "grass", count: "12 / 12" }, full: true, x: 40, y: 90 },
+			{ id: "youngMan", words: "置けないよ", goods: { icon: "grass", count: "4" }, full: false, x: 200, y: 120 },
+			{ id: "child", words: "見てるよ", goods: null, full: false, x: 10, y: 10 },
+		]);
+		expect(tag("yard")?.textContent).toBe("12 / 12");
+		expect(tag("yard")?.className).toBe("is-full");
+		expect(tag("youngMan")?.textContent).toBe("置けないよ4");
+		expect(tag("youngMan")?.className).toBe("is-speech");
+		expect(tag("youngMan")?.style.left).toBe("200px");
+		expect(tag("child")?.querySelector("img")).toBeNull();
+
+		const before = tag("youngMan");
+		ui.setTags([{ id: "youngMan", words: "", goods: { icon: "grass", count: "4" }, full: false, x: 210, y: 120 }]);
+		expect(tag("youngMan"), "the same tag, moved").toBe(before);
+		expect(before?.style.left).toBe("210px");
+		expect(before?.className).toBe("");
+		expect(tag("yard")).toBeNull();
+		expect(tag("child")).toBeNull();
+	});
+
+	it("is put away while the hero is underground", () => {
+		const ui = new Ui();
+		ui.setPlan({ title: "若者の段取り", note: "", cards: [], current: null });
+		ui.setStopped(1);
+		ui.setTags([{ id: "yard", words: "", goods: { icon: "grass", count: "1 / 12" }, full: false, x: 1, y: 1 }]);
+		ui.setMode("dungeon");
+		expect(shown("plan")).toBe(false);
+		expect(shown("stopped")).toBe(false);
+		expect(tag("yard")).toBeNull();
+	});
+});
+
 describe("the controls", () => {
 	usePage();
 

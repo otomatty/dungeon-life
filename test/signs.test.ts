@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { CONVERSATIONS } from "../src/client/game/content.ts";
+import { heightAt, tileCenter, YARD } from "../src/client/game/map.ts";
+import { nearestTo, nextToLookAt, planToShow, signsOf } from "../src/client/game/signs.ts";
+import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./work.ts";
+
+describe("what hangs over the village", () => {
+	it("is how full the yard is, and nothing over someone who has nothing to say", () => {
+		const { village } = startVillage();
+		const signs = signsOf(village);
+		expect(signs).toHaveLength(1);
+		const { x, z } = tileCenter(YARD.tx, YARD.tz);
+		expect(signs[0]).toMatchObject({
+			id: YARD.id,
+			words: "",
+			goods: { icon: "grass", count: "0 / 12" },
+			full: false,
+			x,
+			z,
+		});
+		expect(signs[0]?.y).toBeGreaterThan(heightAt(x, z));
+	});
+
+	it("tells what someone carries while they work, and why they stand still once they cannot go on", () => {
+		const scene = startVillage();
+		const { village, worker } = scene;
+		entrustMowing(scene);
+		const own = () => signsOf(village).find(({ id }) => id === YOUNG_MAN);
+		pass(scene, 120, () => (worker.items["grass"] ?? 0) === 3);
+		expect(own()).toMatchObject({ words: "", goods: { count: "3" }, x: worker.x, z: worker.z });
+		const inField = (own()?.y ?? 0) - heightAt(worker.x, worker.z);
+
+		// 初日に運べるのは 10 まで。次の朝の分で、置き場がいっぱいになる。
+		pass(scene, 300, () => worker.condition === "done");
+		village.dawn();
+		pass(scene, 300, () => worker.stop !== null);
+		expect(worker.stop).toEqual({ why: "full", building: YARD.id });
+		expect(own()).toMatchObject({ words: "置き場がいっぱいで、置けないよ", full: false });
+		expect(signsOf(village)[0]).toMatchObject({ goods: { count: "12 / 12" }, full: true });
+		// 置き場の前では、置き場の札と重ならないように、高い所に出す。
+		expect((own()?.y ?? 0) - heightAt(worker.x, worker.z)).toBeGreaterThan(inField + 0.5);
+	});
+});
+
+describe("the cards that are shown", () => {
+	const name = CONVERSATIONS[YOUNG_MAN]?.speaker ?? "";
+
+	it("are those of whoever is watching, even before there are any", () => {
+		const { village, worker } = startVillage();
+		expect(planToShow(village, null)).toBeNull();
+		expect(planToShow(village, worker), "nothing to show yet").toBeNull();
+		village.teach(worker);
+		expect(planToShow(village, null)).toEqual({ title: `${name}が見ている`, note: "0 / 6", cards: [], current: null });
+		village.show({ do: "reap", item: "grass", at: FIELD });
+		expect(planToShow(village, worker)).toMatchObject({ note: "1 / 6", cards: ["刈る 草・荒れ地"] });
+	});
+
+	it("are those of someone at work only while the hero talks with them", () => {
+		const scene = startVillage();
+		entrustMowing(scene);
+		pass(scene, 1);
+		expect(planToShow(scene.village, null)).toBeNull();
+		expect(planToShow(scene.village, scene.worker)).toEqual({
+			title: `${name}の段取り`,
+			note: "",
+			cards: ["刈る 草・荒れ地", "置く 草・置き場"],
+			current: 0,
+		});
+	});
+});
+
+describe("whom to look at", () => {
+	it("goes through those who have stopped, and then back to the hero", () => {
+		const first = startVillage().worker;
+		const second = startVillage().worker;
+		expect(nextToLookAt([], null)).toBeNull();
+		expect(nextToLookAt([first, second], null)).toBe(first);
+		expect(nextToLookAt([first, second], first)).toBe(second);
+		expect(nextToLookAt([first, second], second)).toBeNull();
+		// 見ているあいだに、また働き始めた。
+		expect(nextToLookAt([second], first)).toBeNull();
+	});
+});
+
+/** 主人公から見た位置。 */
+const at = (dx: number, dz: number) => ({ x: ASIDE.x + dx, z: ASIDE.z + dz });
+
+describe("what the hero can reach", () => {
+	const hero = { ...ASIDE, facing: "up" } as const;
+
+	it("is what they look at, even when someone stands nearer behind them", () => {
+		const [store, follower] = [at(0.1, -1.2), at(0, 0.6)];
+		expect(nearestTo([follower, store], hero, 1.5)).toBe(store);
+		expect(nearestTo([store, follower], { ...hero, facing: "down" }, 1.5)).toBe(follower);
+	});
+
+	it("is the nearest of the others when they look at nothing, and nothing beyond their reach", () => {
+		const [near, far] = [at(0.9, 0), at(-1.2, 0)];
+		expect(nearestTo([far, near], hero, 1.5)).toBe(near);
+		expect(nearestTo([at(0, -1.5)], hero, 1.5)).toBeNull();
+	});
+});

@@ -58,6 +58,15 @@
 				<li id="chip-light"><img data-icon="torch" alt="" />灯り <b></b></li>
 			</ul>
 
+			<!-- How many people of the village have stopped work. Pressing it shows them, one after the other. -->
+			<button id="stopped" class="ui-btn" type="button" hidden></button>
+
+			<!-- What someone has been taught: a card for every piece of work, from the top. -->
+			<aside id="plan" class="ui-window-parchment" aria-label="段取り" hidden>
+				<header><b id="plan-title"></b><span id="plan-count"></span></header>
+				<ol id="plan-cards"></ol>
+			</aside>
+
 			<!-- The map is drawn straight on the screen, with no window around it. -->
 			<aside id="minimap" aria-label="地図" hidden>
 				<canvas id="minimap-canvas"></canvas>
@@ -73,6 +82,8 @@
 				<i class="ui-gauge-track"><b class="ui-gauge-fill"></b></i>
 			</div>
 			<div id="floaters" aria-hidden="true"></div>
+			<!-- Over people's heads and over the stores: what they say, what they carry, how much there is. -->
+			<div id="tags"></div>
 
 			<section id="inventory" class="ui-window-parchment" aria-label="持ち物" hidden>
 				<header>
@@ -109,6 +120,7 @@
 			<div id="dialogue" class="ui-window-gold" hidden>
 				<div id="dialogue-speaker" class="ui-plate"></div>
 				<p id="dialogue-text"></p>
+				<div id="dialogue-choices" role="group" aria-label="答え" hidden></div>
 				<span id="dialogue-next" aria-hidden="true"></span>
 			</div>
 

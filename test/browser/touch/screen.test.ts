@@ -46,6 +46,38 @@ describe("a touch screen held upright", () => {
 		expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
 	});
 
+	it("makes the answers of a talk and the word of those who stopped large enough for a finger", () => {
+		watchScreen();
+		const ui = new Ui();
+		ui.startDialogue({
+			speaker: "若者",
+			lines: ["どうする？"],
+			choices: ["これでお願い", "もう少し見ていて", "はじめから見せる", "やっぱり、いいよ"].map((label) => ({
+				label,
+				choose: () => null,
+			})),
+		});
+		ui.advanceDialogue();
+		ui.setStopped(1);
+		const pad = byId("dpad", HTMLDivElement).getBoundingClientRect();
+		const large = byId("touch-action", HTMLButtonElement).getBoundingClientRect();
+		const buttons = [...document.querySelectorAll("#dialogue-choices button"), ui.stoppedButton];
+		expect(buttons).toHaveLength(5);
+		for (const button of buttons) {
+			const box = button.getBoundingClientRect();
+			const name = button.textContent;
+			expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+			expect(box.left, name).toBeGreaterThanOrEqual(0);
+			expect(box.right, name).toBeLessThanOrEqual(window.innerWidth);
+			// 回した画面では、縦が横になる。方向パッドと大きいボタンに重ならない。
+			for (const other of [pad, large]) {
+				const apart =
+					box.bottom <= other.top || box.top >= other.bottom || box.right <= other.left || box.left >= other.right;
+				expect(apart, name).toBe(true);
+			}
+		}
+	});
+
 	it("steers the right way when the arrows are touched on the turned page", () => {
 		watchScreen();
 		const pad = byId("dpad", HTMLDivElement);

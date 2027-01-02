@@ -28,6 +28,10 @@ import weedsUrl from "../assets/weeds.png";
 import wildUrl from "../assets/wild.png";
 import windowGlowUrl from "../assets/window-glow.png";
 import windowUrl from "../assets/window.png";
+import yard0Url from "../assets/yard-0.png";
+import yard1Url from "../assets/yard-1.png";
+import yard2Url from "../assets/yard-2.png";
+import yard3Url from "../assets/yard-3.png";
 import kitBarrelUrl from "../assets/kit/barrel.png";
 import kitCampfireUrl from "../assets/kit/campfire.png";
 import kitChestOpenUrl from "../assets/kit/chest-open.png";
@@ -201,6 +205,8 @@ export interface Art {
 		deadTree: SpriteArt;
 		/** Lies on the ground around the tile the hero is about to work on. */
 		tileMark: SpriteArt;
+		/** Where the cut grass is heaped up, from empty to full. */
+		yard: readonly SpriteArt[];
 		barrel: SpriteArt;
 		crate: SpriteArt;
 		well: SpriteArt;
@@ -365,11 +371,12 @@ export async function loadArt(): Promise<Art> {
 			gate: coarseKitSprite(kitGateUrl),
 		}),
 	]);
-	const [window, lamp, slash, heal] = await Promise.all([
+	const [window, lamp, slash, heal, yard] = await Promise.all([
 		glowSprite(windowUrl, windowGlowUrl),
 		glowSprite(lampUrl, lampGlowUrl),
 		strip(kitSlashUrl, 4),
 		strip(kitHealUrl, 4),
+		Promise.all([sprite(yard0Url), sprite(yard1Url), sprite(yard2Url), sprite(yard3Url)]),
 	]);
 
 	return {
@@ -390,6 +397,6 @@ export async function loadArt(): Promise<Art> {
 		},
 		ground,
 		tiles,
-		sprites: { ...sprites, trees, flowers, window, lamp, slash, heal },
+		sprites: { ...sprites, trees, flowers, window, lamp, slash, heal, yard },
 	};
 }

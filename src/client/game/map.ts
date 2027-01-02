@@ -69,6 +69,13 @@ export interface PropDef extends TilePos {
 	kind: "barrel" | "crate";
 }
 
+/** A place where goods are kept. It stood here from the start, so a save tells only what is in it. */
+export interface StoreDef extends TilePos {
+	/** The name by which plans and saves know it. */
+	id: string;
+	kind: "yard";
+}
+
 export const MAP_WIDTH = GROUND_DRAWING[0]?.length ?? 0;
 export const MAP_DEPTH = GROUND_DRAWING.length;
 
@@ -124,6 +131,10 @@ export const PROPS: readonly PropDef[] = [
 	{ kind: "barrel", tx: 36, tz: 34 },
 	{ kind: "crate", tx: 47, tz: 20 },
 ];
+
+/** A makeshift place to heap up cut grass, between the hero's house and the fields by the road. */
+export const YARD: StoreDef = { id: "yard", kind: "yard", tx: 47, tz: 22 };
+export const STORES: readonly StoreDef[] = [YARD];
 
 /** In the yard of the hero's house. */
 export const CAMPFIRE: TilePos = { tx: 52, tz: 21 };
@@ -190,7 +201,7 @@ const HALF_BODY = 0.6;
 const SIGHT_SLOPE = Math.tan((22 * Math.PI) / 180);
 
 /** Everything someone stands in front of, or that stands on a tile of its own. */
-const THINGS: readonly TilePos[] = [...LAMPS, ...PROPS, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
+const THINGS: readonly TilePos[] = [...LAMPS, ...PROPS, ...STORES, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
 const HOUSE_TILES: readonly TilePos[] = HOUSES.flatMap((house) => coveredTiles(house));
 const DOORSTEPS: readonly TilePos[] = HOUSES.map((house) => {
 	const { x, z } = doorstepOf(house);
@@ -311,6 +322,11 @@ export function tileCenter(tx: number, tz: number): { x: number; z: number } {
 	return { x: tx + 0.5 - MAP_WIDTH / 2, z: tz + 0.5 - MAP_DEPTH / 2 };
 }
 
+/** The tile under a point of the world. It may lie outside the map. */
+export function tileAt(x: number, z: number): TilePos {
+	return { tx: Math.floor(x + MAP_WIDTH / 2), tz: Math.floor(z + MAP_DEPTH / 2) };
+}
+
 /** For every tile, whether something keeps people from walking there. */
 export function blockedTiles(tiles: Valley): boolean[][] {
 	const blocked = tiles.map((row) =>
@@ -318,39 +334,46 @@ export function blockedTiles(tiles: Valley): boolean[][] {
 	);
 	// People who stroll about are kept apart from the hero as they move (see Game); only those who stand still block their tile.
 	const standing = NPCS.filter((npc) => npc.wander === 0);
-	for (const { tx, tz } of [...HOUSE_TILES, ...LAMPS, ...PROPS, ...standing, CAMPFIRE, DUNGEON_ENTRANCE]) {
+	for (const { tx, tz } of [...HOUSE_TILES, ...LAMPS, ...PROPS, ...STORES, ...standing, CAMPFIRE, DUNGEON_ENTRANCE]) {
 		const row = blocked[tz];
 		if (row !== undefined) row[tx] = true;
 	}
 	return blocked;
 }
 
+/** The four ways from a tile to the next, as steps along x and z. */
+export const WAYS = [
+	[1, 0],
+	[-1, 0],
+	[0, 1],
+	[0, -1],
+] as const;
+
 /**
- * For every tile, whether someone can walk there from the hero's house. Steps from tile to tile
- * are judged where the two meet, so stairs are entered and left only at their ends.
+ * True when a tile lies within a stride of the one beside it, whatever stands there. This is judged
+ * where the two meet, so stairs are entered and left only at their ends.
  */
-export function reachableTiles(tiles: Valley, blocked: readonly (readonly boolean[])[]): boolean[][] {
+export function isWithinStride(tiles: Valley, { tx, tz }: TilePos, dx: number, dz: number): boolean {
+	const from = tiles[tz]?.[tx];
+	const to = tiles[tz + dz]?.[tx + dx];
+	if (from === undefined || to === undefined) return false;
+	const leave = heightWithin(from, (1 + dx) / 2, (1 + dz) / 2);
+	const enter = heightWithin(to, (1 - dx) / 2, (1 - dz) / 2);
+	return Math.abs(leave - enter) <= STEP_HEIGHT;
+}
+
+/** For every tile, whether someone can walk there from the hero's house. */
+export function reachableTiles(tiles: Valley, blocked: Blocked): boolean[][] {
 	const reached = tiles.map((row) => row.map(() => false));
-	const queue: TilePos[] = [
-		{ tx: Math.floor(PLAYER_START.x + MAP_WIDTH / 2), tz: Math.floor(PLAYER_START.z + MAP_DEPTH / 2) },
-	];
+	const queue: TilePos[] = [tileAt(PLAYER_START.x, PLAYER_START.z)];
 	for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
 		const { tx, tz } = next;
-		const from = tiles[tz]?.[tx];
 		const row = reached[tz];
-		if (from === undefined || row === undefined || row[tx] === true) continue;
+		if (row === undefined || row[tx] === true) continue;
 		row[tx] = true;
-		for (const [dx, dz] of [
-			[1, 0],
-			[-1, 0],
-			[0, 1],
-			[0, -1],
-		] as const) {
-			const to = tiles[tz + dz]?.[tx + dx];
-			if (to === undefined || blocked[tz + dz]?.[tx + dx] !== false) continue;
-			const leave = heightWithin(from, (1 + dx) / 2, (1 + dz) / 2);
-			const enter = heightWithin(to, (1 - dx) / 2, (1 - dz) / 2);
-			if (Math.abs(leave - enter) <= STEP_HEIGHT) queue.push({ tx: tx + dx, tz: tz + dz });
+		for (const [dx, dz] of WAYS) {
+			if (blocked[tz + dz]?.[tx + dx] === false && isWithinStride(tiles, next, dx, dz))
+				queue.push({ tx: tx + dx, tz: tz + dz });
 		}
 	}
 	return reached;

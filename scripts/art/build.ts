@@ -48,6 +48,11 @@ const images: Record<string, Img> = {
 	stump: sprites.stump(163),
 	"dead-tree": sprites.deadTree(164),
 	"tile-mark": tiles.tileMark(),
+	// Where the cut grass is heaped up, from empty to full
+	"yard-0": sprites.yard(171, 0),
+	"yard-1": sprites.yard(171, 0.35),
+	"yard-2": sprites.yard(171, 0.65),
+	"yard-3": sprites.yard(171, 1),
 	"light-ray": sprites.lightRay(),
 };
 

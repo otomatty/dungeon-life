@@ -85,6 +85,14 @@ export const ui = {
 	gold: (page: Page): Locator => page.locator("#purse-gold"),
 	/** 荒れ地を開いて手に入れた物の数。 */
 	material: (page: Page, material: Material): Locator => page.locator(`#materials [data-material="${material}"]`),
+	/** 会話の終わりに出る答え。 */
+	choices: (page: Page): Locator => page.locator("#dialogue-choices button"),
+	/** 見せた仕事の札。 */
+	cards: (page: Page): Locator => page.locator("#plan-cards li"),
+	/** 手を止めている人の数を知らせるボタン。 */
+	stopped: (page: Page): Locator => page.locator("#stopped"),
+	/** 住民の頭の上や、置き場の上に出る言葉と数。 */
+	tag: (page: Page, id: string): Locator => page.locator(`#tags [data-tag="${id}"]`),
 };
 
 /** 主人公の位置(ワールドの座標)。町でだけ書かれる。 */
@@ -274,6 +282,22 @@ export async function closeDialogue(page: Page): Promise<void> {
 		120_000,
 		2,
 	);
+}
+
+/** 目の前の人や物に声をかけ、答えが出るまで話を進めて、`label` を選ぶ。続きの話があれば、閉じるまで進める。 */
+export async function choose(page: Page, label: string): Promise<void> {
+	const ready = async (): Promise<boolean> => (await ui.choices(page).count()) > 0;
+	await pressUntil(page, ready, () => page.keyboard.press("Space"), 120_000, 2);
+	await ui.choices(page).filter({ hasText: label }).click();
+	await expect(ui.choices(page)).toHaveCount(0);
+	await closeDialogue(page);
+}
+
+/** `done()` が真になるまで、向きのキーを押し続けて歩く。 */
+export async function walkUntil(page: Page, key: string, done: () => Promise<void>): Promise<void> {
+	await page.keyboard.down(key);
+	await done();
+	await page.keyboard.up(key);
 }
 
 /** 迷宮で Space を 1 回押し、手数が 1 つ進むのを待つ。待ちのあいだに押しても覚えられて、次の 1 手になる。進んだあとの手数を返す。 */

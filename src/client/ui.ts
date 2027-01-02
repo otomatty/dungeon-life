@@ -1,10 +1,12 @@
 import type { Items } from "../shared/save.ts";
 import type { IconName } from "./game/art.ts";
-import { TEXT, type Conversation } from "./game/content.ts";
+import { TEXT } from "./game/content.ts";
 import { ITEM_KINDS, ITEMS, MOBS, type ItemKind } from "./game/dungeon/content.ts";
 import { isOpen } from "./game/dungeon/floor.ts";
 import type { Run } from "./game/dungeon/run.ts";
 import { MATERIALS } from "./game/farm.ts";
+import type { PlanPanel, Sign } from "./game/signs.ts";
+import type { Talk } from "./game/workTalk.ts";
 
 const CHARACTERS_PER_SECOND = 38;
 const TOAST_MS = 2400;
@@ -66,6 +68,9 @@ export interface Target {
 	maxHp: number;
 }
 
+/** A sign of the village, and the point just below it on the screen, in CSS pixels. */
+export type Tag = Omit<Sign, "x" | "y" | "z"> & { x: number; y: number };
+
 export function element<T extends HTMLElement>(id: string, kind: new () => T): T {
 	// oxlint-disable-next-line unicorn/prefer-query-selector -- ID を CSS セレクターとして解釈せず、そのまま検索する。
 	const found = document.getElementById(id);
@@ -126,6 +131,8 @@ export class Ui {
 	readonly mainButton = element("touch-action", HTMLButtonElement);
 	readonly secondButton = element("touch-second", HTMLButtonElement);
 	readonly timeButton = element("time-toggle", HTMLButtonElement);
+	/** Says how many people have stopped work; pressing it shows them. */
+	readonly stoppedButton = element("stopped", HTMLButtonElement);
 	/** Called when the player uses something from the bag. */
 	onUseItem: ((item: ItemKind) => void) | null = null;
 
@@ -163,7 +170,16 @@ export class Ui {
 	private readonly dialogue = element("dialogue", HTMLDivElement);
 	private readonly speaker = element("dialogue-speaker", HTMLDivElement);
 	private readonly text = element("dialogue-text", HTMLParagraphElement);
+	private readonly choices = element("dialogue-choices", HTMLDivElement);
+	private readonly nextMark = element("dialogue-next", HTMLElement);
 	private readonly toastBox = element("toast", HTMLDivElement);
+	private readonly plan = element("plan", HTMLElement);
+	private readonly planTitle = element("plan-title", HTMLElement);
+	private readonly planNote = element("plan-count", HTMLElement);
+	private readonly planCards = element("plan-cards", HTMLOListElement);
+	private shownPlan = "";
+	private readonly tagBox = element("tags", HTMLDivElement);
+	private readonly tags = new Map<string, HTMLElement>();
 
 	private readonly slots = new Map<ItemKind, HTMLButtonElement>();
 	private readonly rows = new Map<ItemKind, HTMLButtonElement>();
@@ -174,7 +190,9 @@ export class Ui {
 	private inDungeon = false;
 	private bagOpen = false;
 
-	private conversation: Conversation | null = null;
+	private conversation: Talk | null = null;
+	/** Which of the choices is picked, once they are shown. */
+	private choice = 0;
 	private lineIndex = 0;
 	private shownCharacters = 0;
 	private toastTimer: number | undefined;
@@ -188,7 +206,8 @@ export class Ui {
 		// Tapping the dialogue box advances it, the same as the action button.
 		this.dialogue.addEventListener("pointerdown", (event) => {
 			event.stopPropagation();
-			this.advanceDialogue();
+			// Once there is something to choose, only the choices themselves can be tapped.
+			if (!this.choosing) this.advanceDialogue();
 		});
 		window.addEventListener("keydown", (event) => {
 			this.onKey(event);
@@ -222,6 +241,9 @@ export class Ui {
 		this.logBox.replaceChildren();
 		this.toggleInventory(false);
 		this.setTarget(null);
+		this.setPlan(null);
+		this.setTags([]);
+		this.setStopped(0);
 	}
 
 	/** Writes where the hero stands (world units) on the page, so end-to-end tests can read it. */
@@ -414,8 +436,68 @@ export class Ui {
 		}, FLOAT_MS);
 	}
 
+	/** Shows the cards someone has in mind, or puts them away. */
+	setPlan(plan: PlanPanel | null) {
+		const state = JSON.stringify(plan);
+		if (state === this.shownPlan) return;
+		this.shownPlan = state;
+		this.plan.hidden = plan === null;
+		if (plan === null) return;
+		this.planTitle.textContent = plan.title;
+		this.planNote.textContent = plan.note;
+		this.planCards.replaceChildren(
+			...plan.cards.map((card, index) => {
+				const row = create("li", card);
+				if (index === plan.current) row.setAttribute("aria-current", "step");
+				return row;
+			}),
+		);
+	}
+
+	/** Says how many people have stopped work, or nothing when nobody has. */
+	setStopped(count: number) {
+		this.stoppedButton.hidden = count === 0;
+		const label = count === 0 ? "" : TEXT.stopped(count);
+		if (this.stoppedButton.textContent !== label) this.stoppedButton.textContent = label;
+	}
+
+	/** Shows these over the scene, and takes away all others. */
+	setTags(tags: readonly Tag[]) {
+		for (const [id, box] of this.tags) {
+			if (tags.some((tag) => tag.id === id)) continue;
+			box.remove();
+			this.tags.delete(id);
+		}
+		for (const tag of tags) {
+			let box = this.tags.get(tag.id);
+			if (box === undefined) {
+				box = create("div");
+				box.dataset["tag"] = tag.id;
+				this.tagBox.append(box);
+				this.tags.set(tag.id, box);
+			}
+			box.style.left = `${tag.x}px`;
+			box.style.top = `${tag.y}px`;
+			const state = JSON.stringify([tag.words, tag.goods, tag.full]);
+			if (box.dataset["state"] === state) continue;
+			box.dataset["state"] = state;
+			box.classList.toggle("is-speech", tag.words !== "");
+			box.classList.toggle("is-full", tag.full);
+			box.replaceChildren(tag.words);
+			if (tag.goods !== null) {
+				box.append(icon(tag.goods.icon), create("b", tag.goods.count));
+				this.fillIcons(box);
+			}
+		}
+	}
+
 	get dialogueOpen(): boolean {
 		return this.conversation !== null;
+	}
+
+	/** True while the choices at the end of a talk are shown. */
+	get choosing(): boolean {
+		return this.choices.hidden === false;
 	}
 
 	hideLoading() {
@@ -460,8 +542,9 @@ export class Ui {
 		}, TOAST_MS);
 	}
 
-	startDialogue(conversation: Conversation) {
+	startDialogue(conversation: Talk) {
 		this.conversation = conversation;
+		this.hideChoices();
 		this.lineIndex = 0;
 		this.shownCharacters = 0;
 		this.speaker.textContent = conversation.speaker;
@@ -469,21 +552,31 @@ export class Ui {
 		this.dialogue.hidden = false;
 	}
 
-	/** Finishes the line being typed, or moves on to the next line (closing after the last). */
+	/** Finishes the line being typed, or moves on to the next line (closing after the last). With choices shown, takes the one that is picked. */
 	advanceDialogue() {
 		if (this.conversation === null) return;
+		if (this.choosing) {
+			this.take(this.choice);
+			return;
+		}
 		const line = this.conversation.lines[this.lineIndex] ?? "";
 		if (this.shownCharacters < line.length) {
 			this.shownCharacters = line.length;
 			this.text.textContent = line;
+			this.offerChoices();
 			return;
 		}
 		this.lineIndex += 1;
 		this.shownCharacters = 0;
-		if (this.lineIndex >= this.conversation.lines.length) {
-			this.conversation = null;
-			this.dialogue.hidden = true;
-		}
+		if (this.lineIndex >= this.conversation.lines.length) this.endDialogue();
+	}
+
+	/** Picks the choice so many places further on, going round at the ends. */
+	moveChoice(places: number) {
+		const buttons = [...this.choices.children];
+		if (buttons.length === 0) return;
+		this.choice = (this.choice + places + buttons.length) % buttons.length;
+		for (const [index, button] of buttons.entries()) button.classList.toggle("is-selected", index === this.choice);
 	}
 
 	/** Types the current line out one character at a time. */
@@ -493,6 +586,49 @@ export class Ui {
 		if (this.shownCharacters >= line.length) return;
 		this.shownCharacters = Math.min(line.length, this.shownCharacters + deltaSec * CHARACTERS_PER_SECOND);
 		this.text.textContent = line.slice(0, Math.floor(this.shownCharacters));
+		if (this.shownCharacters >= line.length) this.offerChoices();
+	}
+
+	private endDialogue() {
+		this.conversation = null;
+		this.dialogue.hidden = true;
+		this.hideChoices();
+	}
+
+	private hideChoices() {
+		this.choices.hidden = true;
+		this.choices.replaceChildren();
+		this.nextMark.hidden = false;
+	}
+
+	/** Shows the choices once the last line has been said. */
+	private offerChoices() {
+		const { conversation } = this;
+		const choices = conversation?.choices ?? [];
+		if (conversation === null || choices.length === 0 || this.lineIndex < conversation.lines.length - 1) return;
+		this.choices.replaceChildren(
+			...choices.map(({ label }, index) => {
+				const button = create("button", label);
+				button.type = "button";
+				button.className = "ui-btn";
+				button.addEventListener("click", () => {
+					this.take(index);
+				});
+				return button;
+			}),
+		);
+		this.choices.hidden = false;
+		this.nextMark.hidden = true;
+		this.choice = 0;
+		this.moveChoice(0);
+	}
+
+	/** Takes a choice: the talk goes on with the answer to it, or is over. */
+	private take(index: number) {
+		const choice = this.conversation?.choices?.[index];
+		this.endDialogue();
+		const answer = choice?.choose() ?? null;
+		if (answer !== null) this.startDialogue(answer);
 	}
 
 	/** Builds the quick slots along the bottom and the rows of the bag window. */

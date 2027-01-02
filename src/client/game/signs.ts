@@ -1,0 +1,114 @@
+import type { Facing } from "../../shared/save.ts";
+import { complaint, CONVERSATIONS, describeCard, TEXT } from "./content.ts";
+import { heightAt, STORES, tileCenter } from "./map.ts";
+import { countOf } from "./stores.ts";
+import type { Village } from "./village.ts";
+import type { Worker } from "./worker.ts";
+import { facingTowards } from "./wander.ts";
+
+// What the player is told about the work of the village: what hangs over people's heads and over
+// the stores, and the cards of a plan. Where it goes on the screen is up to Game.ts and ui.ts.
+
+/** How high a tag hangs over someone's feet, and over the ground of a store, in world units. */
+const HEAD_HEIGHT = 1.45;
+const STORE_HEIGHT = 1.3;
+/** The tag of someone who stands in front of a store goes this much higher, to keep clear of that of the store. */
+const STACKED = 0.65;
+const IN_FRONT = 1.6;
+
+/** A few words or a number that hang at a point of the world. */
+export interface Sign {
+	/** Whose it is. */
+	id: string;
+	/** What they say, or "" when they say nothing. */
+	words: string;
+	/** What they hold, and how much of it. */
+	goods: { icon: "grass"; count: string } | null;
+	/** True when there is no room left. */
+	full: boolean;
+	x: number;
+	y: number;
+	z: number;
+}
+
+/** What someone has in mind: the cards of their plan, from the top. */
+export interface PlanPanel {
+	title: string;
+	/** A few words beside the title, such as how many cards there is still room for. */
+	note: string;
+	cards: readonly string[];
+	/** Which card they are at, or null. */
+	current: number | null;
+}
+
+/** Everything that hangs over the village. People who have nothing to say and hold nothing have no sign. */
+export function signsOf({ stores, workers }: Village): Sign[] {
+	const signs = STORES.map(({ id, tx, tz }): Sign => {
+		const { total, room } = stores.fill(id);
+		const { x, z } = tileCenter(tx, tz);
+		const goods = { icon: "grass", count: `${total} / ${room}` } as const;
+		return { id, words: "", goods, full: total >= room, x, y: heightAt(x, z) + STORE_HEIGHT, z };
+	});
+	for (const { id, x, z, items, stop, condition } of workers) {
+		const words = stop === null ? TEXT.overHead[condition] : complaint(stop);
+		const carried = countOf(items, "grass");
+		if (words === "" && carried === 0) continue;
+		const stacked = STORES.some(({ tx, tz }) => {
+			const store = tileCenter(tx, tz);
+			return Math.hypot(store.x - x, store.z - z) < IN_FRONT;
+		});
+		signs.push({
+			id,
+			words,
+			goods: carried === 0 ? null : { icon: "grass", count: `${carried}` },
+			full: false,
+			x,
+			y: heightAt(x, z) + HEAD_HEIGHT + (stacked ? STACKED : 0),
+			z,
+		});
+	}
+	return signs;
+}
+
+/** The cards to show: those of whoever is watching, or else of the one the hero talks with, if they have been taught any. */
+export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanPanel | null {
+	const worker = watcher ?? spokenTo;
+	if (worker === null || (worker !== watcher && worker.cards.length === 0)) return null;
+	const name = CONVERSATIONS[worker.id]?.speaker ?? "";
+	return {
+		title: worker === watcher ? TEXT.watchingPlan(name) : TEXT.plan(name),
+		note: worker.limit === null ? "" : `${worker.cards.length} / ${worker.limit}`,
+		cards: worker.cards.map((card) => describeCard(card)),
+		current: worker.current,
+	};
+}
+
+/** Whom to look at next: the one after `last`, and after the last of them nobody, which is the hero again. */
+export function nextToLookAt(stopped: readonly Worker[], last: Worker | null): Worker | null {
+	if (last === null) return stopped[0] ?? null;
+	const index = stopped.indexOf(last);
+	return index === -1 ? null : (stopped[index + 1] ?? null);
+}
+
+/**
+ * The nearest of the things within reach that the hero looks at, or else the nearest of all.
+ * Whoever follows the hero about must not get between them and what they look at.
+ */
+export function nearestTo<T extends { readonly x: number; readonly z: number }>(
+	things: readonly T[],
+	hero: { x: number; z: number; facing: Facing },
+	reach: number,
+): T | null {
+	let found: T | null = null;
+	let least = Number.POSITIVE_INFINITY;
+	for (const thing of things) {
+		const [dx, dz] = [thing.x - hero.x, thing.z - hero.z];
+		const distance = Math.hypot(dx, dz);
+		if (distance >= reach) continue;
+		const rank = facingTowards(dx, dz) === hero.facing ? distance : distance + reach;
+		if (rank >= least) continue;
+		found = thing;
+		least = rank;
+	}
+	return found;
+}
