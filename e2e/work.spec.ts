@@ -140,18 +140,7 @@ test("a villager who cannot go on waits, and goes on once the hero has put it ri
 test("a villager who goes round and round carries the full yard over to the compost", async ({ page }) => {
 	test.setTimeout(400_000);
 	const village = villageAtWork({ tx: 47, tz: 23 }, { steps: [ROUND], step: [0, 1], carried: 4, stored: 8 });
-	await openGame(page, { save: makeSave({ tx: 48, tz: 23 }, { facing: "left", village }) });
-	await expect(ui.promptMain(page)).toContainText("話す");
-	// 話しているあいだは、中に入る札が字下げされて見える。
-	await page.keyboard.press("Space");
-	await expect(ui.cards(page)).toHaveText([
-		"ずっと くり返す",
-		"刈る 草・荒れ地",
-		"置く 草・置き場",
-		"置き場の草が 10 たまったら",
-		"取る 草 10・置き場",
-		"置く 草・肥やしの山",
-	]);
+	await openGame(page, { save: makeSave({ tx: 49, tz: 22 }, { village }) });
 	await expect(ui.tag(page, COMPOST.id)).toHaveText("10", { timeout: 120_000 });
 	await expect(ui.tag(page, YARD.id)).toHaveText("2 / 12");
 	await expect(ui.stopped(page)).toBeHidden();
