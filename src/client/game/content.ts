@@ -36,7 +36,11 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 	},
 	fisher: {
 		speaker: "漁師",
-		lines: ["この桟橋は、よく釣れるんだ。", "川は深い。渡るなら必ず橋を使うんだぞ。"],
+		lines: [
+			"この桟橋は、よく釣れるんだ。",
+			"川は深い。渡るなら必ず橋を使うんだぞ。",
+			"魚の来ない日は、手が空いてる。仕事があるなら、やり方を見せてくれ。",
+		],
 	},
 	child: {
 		speaker: "子ども",
@@ -67,7 +71,11 @@ export const CONVERSATIONS: Record<string, Conversation> = {
 	},
 	youngWoman: {
 		speaker: "村の娘",
-		lines: ["松明の灯りが尽きると、すぐそばしか見えなくなるの。", "予備の松明は、宝箱から出てくることもあるわ。"],
+		lines: [
+			"松明の灯りが尽きると、すぐそばしか見えなくなるの。",
+			"予備の松明は、宝箱から出てくることもあるわ。",
+			"外の仕事なら、わたしも手伝うわ。やり方を見せてね。",
+		],
 	},
 	oldWoman: {
 		speaker: "おばあさん",
@@ -147,23 +155,50 @@ export const EDIT_TEXT = {
 
 /** What someone who has stopped says: what it is that somebody has to do something about. */
 export function complaint(stop: Stop): string {
-	if (stop.why === "lacking") return `${goodsName(stop.item)}が足りないんだ`;
+	if (stop.why === "lacking") return `${goodsName(stop.item)}が足りないよ`;
 	return stop.why === "full" ? "置き場がいっぱいで、置けないよ" : "あそこまで行けないよ";
 }
 
-/** Talk about work: what the hero can ask of someone who can be taught, and what they answer (docs/plan.md). */
-export const WORK_TALK = {
-	ask: {
-		watch: "仕事を見ていてほしい",
-		edit: "段取りを直す",
-		next: "続きを見せる",
-		more: "もう少し見ていて",
-		entrust: "これでお願い",
-		again: "はじめから見せる",
-		another: "別の仕事を見せる",
-		giveUp: "やっぱり、いいよ",
-		nothing: "またね",
-	},
+/** What the hero can ask of someone who can be taught (docs/plan.md). */
+export const ASK = {
+	watch: "仕事を見ていてほしい",
+	edit: "段取りを直す",
+	next: "続きを見せる",
+	passOn: "ほかの人に教えてほしい",
+	/** `busy`: they have a job already, which they would give up for this one. */
+	passOnTo: (id: string, busy: boolean) => `${nameOf(id)}${busy ? "(いまの仕事はやめる)" : ""}`,
+	more: "もう少し見ていて",
+	entrust: "これでお願い",
+	again: "はじめから見せる",
+	another: "別の仕事を見せる",
+	giveUp: "やっぱり、いいよ",
+	nothing: "またね",
+} as const;
+
+/** What someone who can be taught says about work, each in their own way. */
+export interface WorkWords {
+	watching: readonly string[];
+	watchingAgain: readonly string[];
+	watchingOn: readonly string[];
+	nothingSeen: readonly string[];
+	seen: (cards: number) => readonly string[];
+	accepted: readonly string[];
+	/** How the work is getting on. */
+	news: Readonly<Record<Exclude<Condition, "strolling" | "watching">, string>>;
+	stopped: (stop: Stop) => string;
+	/** Where to turn to when a store is full for the first time. */
+	askPeddler: string;
+	/** Said when they are asked to tell someone else how their job is done, and when they set out. */
+	toWhom: readonly string[];
+	setOut: readonly string[];
+	/** The rest is said in passing: once their plan has been put right, once a neighbour has told them about a job, and while they watch. */
+	putRight: string;
+	learned: string;
+	tooMuch: string;
+	tooHard: string;
+}
+
+const YOUNG_MAN_WORDS: WorkWords = {
 	watching: [
 		"わかった、そばで見てるよ。",
 		"草を刈って、置き場に置く。そんなふうに、ひととおりやって見せてくれ。終わったら声をかけてくれよ。",
@@ -171,36 +206,113 @@ export const WORK_TALK = {
 	watchingAgain: ["よし、はじめから見せてくれ。"],
 	watchingOn: ["わかった。いまの仕事の続きだな。やって見せてくれ。"],
 	nothingSeen: ["まだ何も見てないよ。草を刈ったり、置き場に置いたりして見せてくれ。"],
-	seen: (cards: number) => [`${cards}つ覚えたよ。この順にやればいいんだな？`],
+	seen: (cards) => [`${cards}つ覚えたよ。この順にやればいいんだな？`],
 	accepted: ["引き受けたよ。", "毎朝、この順にやるよ。困ったら手を止めて言うから、気にかけてくれ。"],
-	/** How the work is getting on. */
 	news: {
 		working: "いま、仕事の途中なんだ。",
 		stopped: "手を止めてるところだよ。",
 		done: "今日のぶんは、すませたよ。また明日の朝からやるよ。",
 		idle: "ひととおり見てきたけど、することがなかったよ。",
+		calling: "いま、仕事を教えに行くところだよ。",
+		telling: "いま、やり方を教えてるところだよ。",
+		listening: "いま、やり方を聞いてるところだよ。",
 	},
-	stopped: (stop: Stop) => `${complaint(stop)}。片づいたら、続きをやるよ。`,
-	/** Where to turn to when a store is full for the first time. */
+	stopped: (stop) => `${complaint(stop)}。片づいたら、続きをやるよ。`,
 	askPeddler: "そういえば、焚き火のそばの行商人が、いい手を知ってるらしいよ。",
-	/** Said once their plan has been put right. */
-	putRight: "若者「わかった。このとおりにやるよ」",
-	/** Said in passing, while they watch. */
-	tooMuch: "若者「これ以上は、覚えきれないよ」",
-	tooHard: "若者「岩や切り株は、おれには動かせないよ」",
-} as const;
+	toWhom: ["いいよ。だれに教えようか。"],
+	setOut: ["わかった、行ってくるよ。", "教えてるあいだ、こっちの仕事は休むからな。"],
+	putRight: "わかった。このとおりにやるよ",
+	learned: "やり方は聞いたよ。おれもやってみる",
+	tooMuch: "これ以上は、覚えきれないよ",
+	tooHard: "岩や切り株は、おれには動かせないよ",
+};
+
+const WORK_WORDS: Readonly<Record<string, WorkWords>> = {
+	youngMan: YOUNG_MAN_WORDS,
+	youngWoman: {
+		watching: [
+			"いいわ、そばで見てるわね。",
+			"草を刈って、置き場に置く。そんなふうに、ひととおりやって見せて。終わったら声をかけてね。",
+		],
+		watchingAgain: ["ええ、はじめから見せて。"],
+		watchingOn: ["いまの仕事の続きね。やって見せて。"],
+		nothingSeen: ["まだ何も見てないわ。草を刈ったり、置き場に置いたりして見せて。"],
+		seen: (cards) => [`${cards}つ覚えたわ。この順にやればいいのね？`],
+		accepted: ["引き受けるわ。", "毎朝、この順にやるわね。困ったら手を止めて言うから、気にかけてね。"],
+		news: {
+			working: "いま、仕事の途中なの。",
+			stopped: "手を止めてるところなの。",
+			done: "今日のぶんは、すませたわ。また明日の朝からやるわね。",
+			idle: "ひととおり見てきたけど、することがなかったわ。",
+			calling: "いま、仕事を教えに行くところよ。",
+			telling: "いま、やり方を教えてるところよ。",
+			listening: "いま、やり方を聞いてるところよ。",
+		},
+		stopped: (stop) => `${complaint(stop)}。片づいたら、続きをやるわね。`,
+		askPeddler: "そういえば、焚き火のそばの行商人が、いい手を知ってるらしいわ。",
+		toWhom: ["いいわよ。だれに教えればいい？"],
+		setOut: ["わかったわ、行ってくるわね。", "教えてるあいだ、こっちの仕事はお休みよ。"],
+		putRight: "わかったわ。このとおりにやるわね",
+		learned: "やり方は聞いたわ。わたしもやってみるわね",
+		tooMuch: "これ以上は、覚えきれないわ",
+		tooHard: "岩や切り株は、わたしには動かせないわ",
+	},
+	fisher: {
+		watching: [
+			"よし、そばで見ていよう。",
+			"草を刈って、置き場に置く。そんなふうに、ひととおりやって見せてくれ。終わったら声をかけるんだぞ。",
+		],
+		watchingAgain: ["よし、はじめから頼む。"],
+		watchingOn: ["いまの仕事の続きだな。見せてくれ。"],
+		nothingSeen: ["まだ何も見てないぞ。草を刈ったり、置き場に置いたりして見せてくれ。"],
+		seen: (cards) => [`${cards}つ覚えたぞ。この順にやればいいんだな？`],
+		accepted: ["引き受けた。", "毎朝、この順にやろう。困ったら手を止めて言うから、気にかけてくれ。"],
+		news: {
+			working: "いま、仕事の途中だ。",
+			stopped: "手を止めてるところだ。",
+			done: "今日のぶんは、すませたぞ。また明日の朝からやろう。",
+			idle: "ひととおり見てきたが、することがなかったぞ。",
+			calling: "いま、仕事を教えに行くところだ。",
+			telling: "いま、やり方を教えてるところだ。",
+			listening: "いま、やり方を聞いてるところだ。",
+		},
+		stopped: (stop) => `${complaint(stop)}。片づいたら、続きをやろう。`,
+		askPeddler: "そういえば、焚き火のそばの行商人が、いい手を知ってるらしいぞ。",
+		toWhom: ["いいとも。だれに教えるんだ？"],
+		setOut: ["よし、行ってこよう。", "教えてるあいだ、こっちの仕事は休むぞ。"],
+		putRight: "わかった。このとおりにやろう",
+		learned: "やり方は聞いた。おれもやってみよう",
+		tooMuch: "これ以上は、覚えきれないぞ",
+		tooHard: "岩や切り株は、おれには動かせないぞ",
+	},
+};
+
+/** What someone says about work. Anyone who has no words of their own talks like the young man. */
+export function wordsOf(id: string): WorkWords {
+	return WORK_WORDS[id] ?? YOUNG_MAN_WORDS;
+}
+
+/** What people are called, or "" for someone nobody knows. */
+export function nameOf(id: string): string {
+	return CONVERSATIONS[id]?.speaker ?? "";
+}
+
+/** Something that one of these people says in passing. */
+export function saidBy(id: string, what: "putRight" | "learned" | "tooMuch" | "tooHard"): string {
+	return `${nameOf(id)}「${wordsOf(id)[what]}」`;
+}
 
 /** What the peddler says to someone whose helper did not know where to put things (docs/plan.md). */
 export const TALLY_TALK = {
 	offer: [
-		"若いのが、草の置き場がいっぱいで困っていたよ。",
+		"村の者が、草の置き場がいっぱいで困っていたよ。",
 		"橋のたもとに、使っていない囲いがあるだろう。あそこに積んでおくといい。寝かせれば、いずれ畑の肥やしになる。",
 		"それと、これを持っていきな。割り符だ。棒に数を刻んで縦に割り、片方を相手に渡すのさ。",
 	],
 	accept: "割り符を受け取る",
 	given: [
 		"「ずっと」や「10 たまったら」を刻んで渡せば、相手はそのとおりにやってくれる。",
-		"若いのに声をかけて、段取りを直してごらん。",
+		"仕事を頼んだ相手に声をかけて、段取りを直してごらん。",
 	],
 } as const;
 
@@ -250,6 +362,9 @@ export const TEXT = {
 		stopped: "",
 		done: "",
 		idle: "することがないよ",
+		calling: "教えに行くよ",
+		telling: "こうやって……",
+		listening: "ふむふむ",
 	} satisfies Record<Condition, string>,
 	stopped: (count: number) => `${count}人が手を止めている`,
 	rest: "休む",

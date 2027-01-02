@@ -35,6 +35,11 @@ export class Walker {
 		return tileAt(this.x, this.z);
 	}
 
+	/** Where they are headed for, or the tile they stand on. */
+	get end(): TilePos {
+		return this.route.at(-1) ?? this.tile;
+	}
+
 	/** Sets out along a route that begins next to the tile they stand on. */
 	setOut(route: readonly TilePos[]) {
 		this.route = route;

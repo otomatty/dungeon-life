@@ -1,6 +1,6 @@
 import type { Facing } from "../../shared/save.ts";
 import { sizeOf, worksIn, type Card } from "./cards.ts";
-import { complaint, CONVERSATIONS, describeCard, OTHERWISE, TEXT } from "./content.ts";
+import { complaint, describeCard, nameOf, OTHERWISE, TEXT } from "./content.ts";
 import type { Farm } from "./farm.ts";
 import { heightAt, STORES, tileCenter, type TilePos } from "./map.ts";
 import { countOf } from "./stores.ts";
@@ -16,9 +16,6 @@ export const REACH = 1.5;
 /** How high a tag hangs over someone's feet, and over the ground of a store, in world units. */
 const HEAD_HEIGHT = 1.45;
 const STORE_HEIGHT = 1.3;
-/** The tag of someone who stands in front of a store goes this much higher, to keep clear of that of the store. */
-const STACKED = 0.65;
-const IN_FRONT = 1.6;
 
 /** A few words or a number that hang at a point of the world. */
 export interface Sign {
@@ -33,6 +30,35 @@ export interface Sign {
 	x: number;
 	y: number;
 	z: number;
+}
+
+/** The room that a tag takes up on the screen, in pixels. `x`: its middle. `y`: its lower edge. */
+export interface Room {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+/**
+ * How high each of these tags is to hang, so that all of them can be read: the first stays where it
+ * is, and every other one goes up until it is clear of those before it.
+ */
+export function spread(tags: readonly Room[]): number[] {
+	const placed: Room[] = [];
+	for (const tag of tags) {
+		let { y } = tag;
+		const inTheWay = () =>
+			placed.find(
+				(other) =>
+					Math.abs(other.x - tag.x) < (other.width + tag.width) / 2 &&
+					other.y - other.height < y &&
+					y - tag.height < other.y,
+			);
+		for (let other = inTheWay(); other !== undefined; other = inTheWay()) y = other.y - other.height;
+		placed.push({ ...tag, y });
+	}
+	return placed.map(({ y }) => y);
 }
 
 /** One line of a plan. `depth`: inside of how many other cards it stands. */
@@ -64,17 +90,13 @@ export function signsOf({ stores, workers }: Village): Sign[] {
 		const words = stop === null ? TEXT.overHead[condition] : complaint(stop);
 		const carried = countOf(items, "grass");
 		if (words === "" && carried === 0) continue;
-		const stacked = inUse.some(({ tx, tz }) => {
-			const store = tileCenter(tx, tz);
-			return Math.hypot(store.x - x, store.z - z) < IN_FRONT;
-		});
 		signs.push({
 			id,
 			words,
 			goods: carried === 0 ? null : { icon: "grass", count: `${carried}` },
 			full: false,
 			x,
-			y: heightAt(x, z) + HEAD_HEIGHT + (stacked ? STACKED : 0),
+			y: heightAt(x, z) + HEAD_HEIGHT,
 			z,
 		});
 	}
@@ -96,7 +118,7 @@ function rowsOf(cards: readonly Card[], depth = 0): (PlanRow & { card: Card | nu
 export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanPanel | null {
 	const worker = watcher ?? spokenTo;
 	if (worker === null || (worker !== watcher && worker.cards.length === 0)) return null;
-	const name = CONVERSATIONS[worker.id]?.speaker ?? "";
+	const name = nameOf(worker.id);
 	const rows = rowsOf(worker.cards);
 	const current = worker.current === null ? -1 : rows.findIndex(({ card }) => card === worker.current);
 	return {

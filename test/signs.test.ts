@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONVERSATIONS } from "../src/client/game/content.ts";
 import { COMPOST, heightAt, tileCenter, YARD } from "../src/client/game/map.ts";
-import { landToShow, nearestTo, nextToLookAt, planToShow, signsOf } from "../src/client/game/signs.ts";
+import { landToShow, nearestTo, nextToLookAt, planToShow, signsOf, spread } from "../src/client/game/signs.ts";
 import type { Step } from "../src/shared/plan.ts";
 import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./work.ts";
 
@@ -37,7 +37,6 @@ describe("what hangs over the village", () => {
 		const own = () => signsOf(village).find(({ id }) => id === YOUNG_MAN);
 		pass(scene, 120, () => (worker.items["grass"] ?? 0) === 3);
 		expect(own()).toMatchObject({ words: "", goods: { count: "3" }, x: worker.x, z: worker.z });
-		const inField = (own()?.y ?? 0) - heightAt(worker.x, worker.z);
 
 		// 初日に運べるのは 10 まで。次の朝の分で、置き場がいっぱいになる。
 		pass(scene, 300, () => worker.condition === "done");
@@ -46,8 +45,24 @@ describe("what hangs over the village", () => {
 		expect(worker.stop).toEqual({ why: "full", building: YARD.id });
 		expect(own()).toMatchObject({ words: "置き場がいっぱいで、置けないよ", full: false });
 		expect(signsOf(village)[0]).toMatchObject({ goods: { count: "12 / 12" }, full: true });
-		// 置き場の前では、置き場の札と重ならないように、高い所に出す。
-		expect((own()?.y ?? 0) - heightAt(worker.x, worker.z)).toBeGreaterThan(inField + 0.5);
+	});
+});
+
+/** 画面に出す札。幅 40、高さ 20。 */
+const tag = (x: number, y: number) => ({ x, y, width: 40, height: 20 });
+
+describe("tags that would hang over each other", () => {
+	it("stay where they are as long as they are clear of each other", () => {
+		expect(spread([])).toEqual([]);
+		expect(spread([tag(100, 100), tag(140, 100), tag(100, 80), tag(100, 120)])).toEqual([100, 100, 80, 120]);
+	});
+
+	it("go up until all of them can be read, the first of them last", () => {
+		expect(spread([tag(100, 100), tag(120, 105)])).toEqual([100, 80]);
+		// 1 つを避けた先にもあれば、その上まで上がる。
+		expect(spread([tag(100, 100), tag(130, 78), tag(115, 110)])).toEqual([100, 78, 58]);
+		const many = spread(Array.from({ length: 6 }, (_, index) => tag(100 + index, 100)));
+		expect(many).toEqual([100, 80, 60, 40, 20, 0]);
 	});
 });
 

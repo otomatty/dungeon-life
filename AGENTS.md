@@ -106,6 +106,10 @@ CI は `bun run test:coverage` を使う。
 - **住民の仕事は `village.ts` から入る(#72)。** `Village` が置き場(`stores.ts`)と働ける住民(`worker.ts`)を持つ。教えられるのは `TEACHABLE` の人だけ。
   住民の `update` は 1 回につき多くて 1 マス刈り、刈ったマスを `justCut` に入れる。`Game.ts` がそのマスを描き直す。
   画面に何を出すかは `signs.ts` が決め、`Game.ts` と `ui.ts` は置く場所だけを決める。働いている人と見ている人は、主人公の道をふさがない(`letsPass`)。
+- **住民が住民に教えるのは `Village.send`(#72)。** 教える人の `Worker.visiting` が相手を指し、話し終えると相手が別の段取り(`plan-<住民の id>`)を持つ。
+  教える人・教わる人は、同時に 1 組にしか入らない(`pupilsOf`)。行き来はセーブに入れない。
+- **働く人どうしは、草と立つマスを取り合わない。** `worker.ts` の `considerReaping` と `routeBeside` が、ほかの人の行き先を避ける。空きがなければ重なってよい(待たせると、止まったままになる)。
+- **仕事の話し方は人ごとに `content.ts` の `WORK_WORDS` に書く。** `TEACHABLE` に人を足したら、その人の言葉も足す(`test/passOn.test.ts` が確かめる)。
 - **段取りのどこにいるかは `course.ts`(#72)。** くり返しと条件の札に入り、次の作業の札を探す。何ができるかは `worker.ts` が決める。
   1 周して何もできないくり返しは、抜けるか手が空く。この決まりを崩すと、`seek` が終わらなくなる。
 - **札の直し方は `planEdit.ts`、画面は `planEditor.ts`(#72)。** 何を押すと何が起きるか、どこに置けるか、いくつまで増やせるかは `PlanEdit` が決め、

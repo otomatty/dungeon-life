@@ -624,6 +624,22 @@ describe("the work of the village", () => {
 		expect(tag("child")).toBeNull();
 	});
 
+	it("hangs one tag above the other where two people stand side by side, so that both can be read", () => {
+		const ui = new Ui();
+		const grass = { icon: "grass", count: "7" } as const;
+		const two = (apart: number) => [
+			{ id: "youngMan", words: "こうやって……", goods: grass, full: false, x: 200, y: 120 },
+			{ id: "fisher", words: "ふむふむ", goods: null, full: false, x: 200 + apart, y: 120 },
+		];
+		const edges = (id: string) => tag(id)?.getBoundingClientRect() ?? new DOMRect();
+		ui.setTags(two(40));
+		expect(edges("fisher").bottom).toBeLessThanOrEqual(edges("youngMan").top);
+		expect(tag("youngMan")?.style.top).toBe("120px");
+		expect(tag("fisher")?.style.left).toBe("240px");
+		ui.setTags(two(300));
+		expect(edges("fisher").bottom).toBeCloseTo(edges("youngMan").bottom);
+	});
+
 	it("is put away while the hero is underground", () => {
 		const ui = new Ui();
 		ui.setPlan({ title: "若者の段取り", note: "", rows: [], current: null });

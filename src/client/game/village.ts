@@ -10,8 +10,8 @@ import { Stores } from "./stores.ts";
 import type { Wanderer } from "./wander.ts";
 import { Worker } from "./worker.ts";
 
-/** Who can be taught a job. One to begin with; the others follow with the next step of #72. */
-export const TEACHABLE: readonly string[] = ["youngMan"];
+/** Who can be taught a job. */
+export const TEACHABLE: readonly string[] = ["youngMan", "youngWoman", "fisher"];
 /** The tally stick, among the things the hero has at hand. With it, the cards of a plan can be put right. */
 export const TALLY = "tally";
 /** Until the village goes through its stages (#30), the tally stick brings what belongs to this one. */
@@ -42,7 +42,8 @@ export class Village {
 	/** Lets someone learn a job, or go on with the one they had. `stroller`: what they do otherwise. */
 	addWorker(id: string, stroller: Wanderer): Worker {
 		const saved = this.origin.residents.find((resident) => resident.id === id) ?? null;
-		const worker = new Worker(id, { farm: this.farm, stores: this.stores }, stroller, saved);
+		const around = { farm: this.farm, stores: this.stores, workers: this.workers };
+		const worker = new Worker(id, around, stroller, saved);
 		const plan = this.plans.get(saved?.task?.plan ?? "");
 		const cards = plan === undefined ? null : cardsOf(plan);
 		if (plan !== undefined && cards !== null) worker.resume({ plan, cards });
@@ -87,7 +88,24 @@ export class Village {
 	 */
 	teach(worker: Worker, further = false) {
 		this.watcher?.stopWatching();
+		// Nobody has to come and tell them about another job any more.
+		for (const other of this.workers) if (other === worker || other.visiting === worker) other.turnBack();
 		worker.watch(this.limit, further ? worker.jobCards : []);
+	}
+
+	/** Whom someone can tell about the job they have: everyone who is not busy learning or teaching already. */
+	pupilsOf(worker: Worker): Worker[] {
+		const isFree = (one: Worker) =>
+			one !== this.watcher && one.visiting === null && this.workers.every(({ visiting }) => visiting !== one);
+		if (worker.jobCards.length === 0 || !isFree(worker)) return [];
+		return this.workers.filter((one) => one !== worker && isFree(one));
+	}
+
+	/** Sends someone to a neighbour to tell them about the job. The neighbour gets a plan of their own, with the same cards. */
+	send(worker: Worker, pupil: Worker) {
+		worker.callOn(pupil, () => {
+			this.give(pupil, worker.jobCards);
+		});
 	}
 
 	/** Takes up someone's plan to put it right. They wait until it is given back to them. */

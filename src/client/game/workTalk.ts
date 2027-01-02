@@ -1,7 +1,7 @@
 // What the hero can say and do in front of a worker or a store: the talk, with the choices at its end.
 // This module has no rendering dependencies, so it can be unit-tested.
 
-import { CONVERSATIONS, STORE_TALK, TALLY_TALK, WORK_TALK, type Conversation } from "./content.ts";
+import { ASK, CONVERSATIONS, nameOf, STORE_TALK, TALLY_TALK, wordsOf, type Conversation } from "./content.ts";
 import type { Deed } from "./cards.ts";
 import type { StoreDef } from "./map.ts";
 import { countOf, type Stores } from "./stores.ts";
@@ -19,15 +19,22 @@ export interface Talk extends Conversation {
 	choices?: readonly Choice[];
 }
 
-const NOTHING: Choice = { label: WORK_TALK.ask.nothing, choose: () => null };
+/** A choice that ends the talk. `last`: what the hero does with that. */
+const ending = (label: string, last?: () => void): Choice => ({
+	label,
+	choose: () => {
+		last?.();
+		return null;
+	},
+});
+const NOTHING = ending(ASK.nothing);
 
 /** The talk with someone who can be taught a job. `putRight`: opens the plan they work by. */
 export function talkWithWorker(village: Village, worker: Worker, putRight: () => void): Talk {
-	const { ask } = WORK_TALK;
 	const { condition, stop } = worker;
-	const own = CONVERSATIONS[worker.id];
+	const words = wordsOf(worker.id);
 	const say = (lines: readonly string[], choices: readonly Choice[] = []): Talk => ({
-		speaker: own?.speaker ?? "",
+		speaker: nameOf(worker.id),
 		lines,
 		choices,
 	});
@@ -38,40 +45,50 @@ export function talkWithWorker(village: Village, worker: Worker, putRight: () =>
 			return say(lines);
 		},
 	});
-	if (condition === "strolling") return say(own?.lines ?? [], [show(ask.watch, WORK_TALK.watching), NOTHING]);
-	if (condition !== "watching") {
-		const lines = [stop === null ? WORK_TALK.news[condition] : WORK_TALK.stopped(stop)];
-		const choices = [show(ask.another, WORK_TALK.watching), NOTHING];
-		if (!village.hasTally) return say(stop?.why === "full" ? [...lines, WORK_TALK.askPeddler] : lines, choices);
-		const edit: Choice = {
-			label: ask.edit,
+	if (condition === "strolling") {
+		return say(CONVERSATIONS[worker.id]?.lines ?? [], [show(ASK.watch, words.watching), NOTHING]);
+	}
+	if (condition === "watching") {
+		const more = ending(ASK.more);
+		const giveUp = ending(ASK.giveUp, () => {
+			worker.stopWatching();
+		});
+		const { seen } = worker;
+		if (seen.length === 0) return say(words.nothingSeen, [more, giveUp]);
+		const entrust: Choice = {
+			label: ASK.entrust,
 			choose: () => {
-				putRight();
-				return null;
+				village.entrust(worker);
+				return say(words.accepted);
 			},
 		};
-		return say(lines, [edit, show(ask.next, WORK_TALK.watchingOn, true), ...choices]);
+		const again = show(ASK.again, words.watchingAgain, worker.watchesFurther);
+		return say(words.seen(seen.length), [entrust, more, again, giveUp]);
 	}
 
-	const more: Choice = { label: ask.more, choose: () => null };
-	const giveUp: Choice = {
-		label: ask.giveUp,
-		choose: () => {
-			worker.stopWatching();
-			return null;
-		},
-	};
-	const { seen } = worker;
-	if (seen.length === 0) return say(WORK_TALK.nothingSeen, [more, giveUp]);
-	const entrust: Choice = {
-		label: ask.entrust,
-		choose: () => {
-			village.entrust(worker);
-			return say(WORK_TALK.accepted);
-		},
-	};
-	const again = show(ask.again, WORK_TALK.watchingAgain, worker.watchesFurther);
-	return say(WORK_TALK.seen(seen.length), [entrust, more, again, giveUp]);
+	const news = stop === null ? words.news[condition] : words.stopped(stop);
+	if (condition === "listening") return say([news]);
+	if (worker.visiting !== null) {
+		const giveUp = ending(ASK.giveUp, () => {
+			worker.turnBack();
+		});
+		return say([news], [giveUp, NOTHING]);
+	}
+	const choices = [show(ASK.another, words.watching), NOTHING];
+	const pupils = village.pupilsOf(worker);
+	if (pupils.length > 0) {
+		const send = (pupil: Worker): Choice => ({
+			label: ASK.passOnTo(pupil.id, pupil.jobCards.length > 0),
+			choose: () => {
+				village.send(worker, pupil);
+				return say(words.setOut);
+			},
+		});
+		const ask = say(words.toWhom, [...pupils.map((pupil) => send(pupil)), ending(ASK.giveUp)]);
+		choices.unshift({ label: ASK.passOn, choose: () => ask });
+	}
+	if (!village.hasTally) return say(stop?.why === "full" ? [news, words.askPeddler] : [news], choices);
+	return say([news], [ending(ASK.edit, putRight), show(ASK.next, words.watchingOn, true), ...choices]);
 }
 
 /** The talk with the peddler, who has the tally stick for those who need it. `hands`: what the hero has. */
@@ -126,7 +143,7 @@ export function talkAtStore(
 			},
 		});
 	}
-	choices.push({ label: STORE_TALK.leave, choose: () => null });
+	choices.push(ending(STORE_TALK.leave));
 	return {
 		speaker: STORE_TALK.name(store.kind),
 		lines: [total === 0 ? STORE_TALK.empty(room) : STORE_TALK.holds(total, room)],

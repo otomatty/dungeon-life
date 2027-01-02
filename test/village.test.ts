@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import { cardLimit, CARRY, Lesson, type Card, type Deed } from "../src/client/game/cards.ts";
 import {
+	ASK,
 	complaint,
 	CONVERSATIONS,
 	describeAmount,
 	describeCard,
 	STORE_TALK,
 	TALLY_TALK,
-	WORK_TALK,
+	wordsOf,
 } from "../src/client/game/content.ts";
 import { Farm } from "../src/client/game/farm.ts";
 import {
@@ -40,6 +41,7 @@ import { forEachSeed } from "./seeds.ts";
 import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./work.ts";
 import { BLOCKED, VALLEY } from "./valley.ts";
 
+const WORDS = wordsOf(YOUNG_MAN);
 let opened = 0;
 /** 住民との会話。段取りを開いた回数を `opened` に数える。 */
 const talkWithWorker = (village: Village, worker: Worker) =>
@@ -376,25 +378,23 @@ function choose(talk: Talk | null, label: string): Talk | null {
 const labels = (talk: Talk) => talk.choices?.map(({ label }) => label);
 
 describe("talking about work", () => {
-	const { ask } = WORK_TALK;
-
 	it("begins with a question, goes on while they watch, and ends with their word", () => {
 		const scene = startVillage();
 		const { village, worker } = scene;
 		const talk = () => talkWithWorker(village, worker);
 		expect(talk()).toMatchObject({ speaker: "若者", lines: CONVERSATIONS[YOUNG_MAN]?.lines });
-		expect(choose(talk(), ask.nothing)).toBeNull();
+		expect(choose(talk(), ASK.nothing)).toBeNull();
 		expect(village.watcher).toBeNull();
-		expect(choose(talk(), ask.watch)?.lines).toEqual(WORK_TALK.watching);
+		expect(choose(talk(), ASK.watch)?.lines).toEqual(WORDS.watching);
 		expect(village.watcher).toBe(worker);
-		expect(labels(talk())).toEqual([ask.more, ask.giveUp]);
-		expect(choose(talk(), ask.more)).toBeNull();
+		expect(labels(talk())).toEqual([ASK.more, ASK.giveUp]);
+		expect(choose(talk(), ASK.more)).toBeNull();
 		village.show({ do: "reap", item: "grass", at: FIELD });
-		expect(talk().lines).toEqual(WORK_TALK.seen(1));
-		expect(choose(talk(), ask.again)?.lines).toEqual(WORK_TALK.watchingAgain);
+		expect(talk().lines).toEqual(WORDS.seen(1));
+		expect(choose(talk(), ASK.again)?.lines).toEqual(WORDS.watchingAgain);
 		expect(worker.cards).toEqual([]);
 		village.show({ do: "reap", item: "grass", at: FIELD });
-		const answer = choose(talk(), ask.entrust);
+		const answer = choose(talk(), ASK.entrust);
 		expect(answer?.lines[0]).toBe("引き受けたよ。");
 		expect(answer?.choices).toEqual([]);
 		expect(worker.condition).toBe("working");
@@ -403,7 +403,7 @@ describe("talking about work", () => {
 	it("can be given up", () => {
 		const { village, worker } = startVillage();
 		village.teach(worker);
-		expect(choose(talkWithWorker(village, worker), ask.giveUp)).toBeNull();
+		expect(choose(talkWithWorker(village, worker), ASK.giveUp)).toBeNull();
 		expect(village.watcher).toBeNull();
 	});
 
@@ -412,9 +412,9 @@ describe("talking about work", () => {
 		const { village, worker } = scene;
 		const talk = () => talkWithWorker(village, worker);
 		entrustMowing(scene);
-		expect(talk().lines).toEqual([WORK_TALK.news.working]);
+		expect(talk().lines).toEqual([WORDS.news.working]);
 		pass(scene, 300, () => worker.condition === "done");
-		expect(talk().lines).toEqual([WORK_TALK.news.done]);
+		expect(talk().lines).toEqual([WORDS.news.done]);
 		village.stores.put(YARD.id, "grass", 2, { grass: 2 });
 		village.dawn();
 		pass(scene, 300, () => worker.stop !== null);
@@ -424,14 +424,14 @@ describe("talking about work", () => {
 		pass(scene, 20, () => worker.condition === "done");
 		village.dawn();
 		pass(scene, 20, () => worker.condition === "idle");
-		expect(talk().lines).toEqual([WORK_TALK.news.idle]);
-		expect(choose(talk(), ask.another)?.lines).toEqual(WORK_TALK.watching);
+		expect(talk().lines).toEqual([WORDS.news.idle]);
+		expect(choose(talk(), ASK.another)?.lines).toEqual(WORDS.watching);
 		expect(village.watcher).toBe(worker);
 	});
 
 	it("says what is the matter in the words of the village", () => {
-		expect(complaint({ why: "lacking", item: "grass" })).toBe("草が足りないんだ");
-		expect(complaint({ why: "lacking", item: "rye" })).toBe("ryeが足りないんだ");
+		expect(complaint({ why: "lacking", item: "grass" })).toBe("草が足りないよ");
+		expect(complaint({ why: "lacking", item: "rye" })).toBe("ryeが足りないよ");
 		expect(complaint({ why: "cutOff" })).toBe("あそこまで行けないよ");
 	});
 
@@ -461,14 +461,13 @@ function stuck() {
 }
 
 describe("the tally stick", () => {
-	const { ask } = WORK_TALK;
 	it("comes from the peddler, once someone did not know where to put things", () => {
 		const calm = startVillage().village;
 		const own = CONVERSATIONS["peddler"];
 		expect(talkWithPeddler(calm, {})).toEqual(own);
 
 		const { village, worker } = stuck();
-		expect(talkWithWorker(village, worker).lines).toContain(WORK_TALK.askPeddler);
+		expect(talkWithWorker(village, worker).lines).toContain(WORDS.askPeddler);
 		// 先に片づけてしまっても、行商人はその話を聞いている。
 		village.stores.take(YARD.id, "grass", 12, {});
 		const hands: Record<string, number> = {};
@@ -487,24 +486,24 @@ describe("the tally stick", () => {
 		const { village, worker } = scene;
 		opened = 0;
 		const talk = () => talkWithWorker(village, worker);
-		expect(labels(talk())).toEqual([ask.another, ask.nothing]);
+		expect(labels(talk())).toEqual([ASK.another, ASK.nothing]);
 		village.receiveTally();
 		expect(talk().lines).toHaveLength(1);
-		expect(labels(talk())).toEqual([ask.edit, ask.next, ask.another, ask.nothing]);
-		expect(choose(talk(), ask.edit)).toBeNull();
+		expect(labels(talk())).toEqual([ASK.edit, ASK.next, ASK.another, ASK.nothing]);
+		expect(choose(talk(), ASK.edit)).toBeNull();
 		expect(opened).toBe(1);
 
-		expect(choose(talk(), ask.next)?.lines).toEqual(WORK_TALK.watchingOn);
+		expect(choose(talk(), ASK.next)?.lines).toEqual(WORDS.watchingOn);
 		expect(worker.cards).toHaveLength(2);
 		expect(worker.limit, "there is more room in their head").toBe(12);
-		expect(talk().lines, "nothing new yet").toEqual(WORK_TALK.nothingSeen);
+		expect(talk().lines, "nothing new yet").toEqual(WORDS.nothingSeen);
 		village.show(take(10));
-		expect(talk().lines).toEqual(WORK_TALK.seen(1));
-		expect(choose(talk(), ask.again)?.lines).toEqual(WORK_TALK.watchingAgain);
+		expect(talk().lines).toEqual(WORDS.seen(1));
+		expect(choose(talk(), ASK.again)?.lines).toEqual(WORDS.watchingAgain);
 		expect(worker.cards, "only what was shown this time is forgotten").toHaveLength(2);
 		village.show(take(10));
 		village.show({ ...put, building: COMPOST.id });
-		choose(talk(), ask.entrust);
+		choose(talk(), ASK.entrust);
 		expect(worker.cards.map((card) => describeCard(card))).toEqual([
 			"刈る 草・荒れ地",
 			"置く 草・置き場",

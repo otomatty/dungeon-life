@@ -11,7 +11,7 @@ import type { Art } from "./art.ts";
 import { cameraOffset, DEFAULT_CAMERA, DUNGEON_CAMERA, type CameraSettings, type Orientation } from "./camera.ts";
 import { MINUTE_OF, timeOfDayAt } from "./clock.ts";
 import type { Deed } from "./cards.ts";
-import { CONVERSATIONS, TEXT, WORK_TALK } from "./content.ts";
+import { CONVERSATIONS, nameOf, saidBy, TEXT } from "./content.ts";
 import { AutoPlay, autoModeFor, type AutoStopReason } from "./dungeon/auto.ts";
 import { BIOMES, DUNGEON, DUNGEON_TEXT, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
 import { DungeonView } from "./dungeon/DungeonView.ts";
@@ -314,9 +314,9 @@ export class Game {
 	private putRight(worker: Worker) {
 		const edit = this.village.takePlan(worker);
 		this.edited = worker;
-		this.planEditor.open(TEXT.plan(CONVERSATIONS[worker.id]?.speaker ?? ""), edit, (keep) => {
+		this.planEditor.open(TEXT.plan(nameOf(worker.id)), edit, (keep) => {
 			this.edited = null;
-			if (this.village.returnPlan(worker, keep ? edit : null)) this.ui.toast(WORK_TALK.putRight);
+			if (this.village.returnPlan(worker, keep ? edit : null)) this.ui.toast(saidBy(worker.id, "putRight"));
 		});
 	}
 
@@ -479,8 +479,9 @@ export class Game {
 			actor.facing = walker.facing;
 			if (walker instanceof Wanderer || !walker.labouring) actor.update(deltaSec, walker.moving);
 			else actor.labour(deltaSec);
-			if (walker instanceof Wanderer || walker.justCut === null) continue;
-			this.farmView.showTile(this.farm, walker.justCut);
+			if (walker instanceof Wanderer) continue;
+			if (walker.justCut !== null) this.farmView.showTile(this.farm, walker.justCut);
+			if (walker.justTold !== null) this.ui.toast(saidBy(walker.justTold.id, "learned"));
 		}
 	}
 
@@ -513,8 +514,8 @@ export class Game {
 
 	/** Lets whoever is watching see what the hero has just done. */
 	private show(deed: Deed) {
-		const seen = this.village.show(deed);
-		if (seen === "tooMuch") this.ui.toast(WORK_TALK.tooMuch);
+		const { watcher } = this.village;
+		if (this.village.show(deed) === "tooMuch" && watcher !== null) this.ui.toast(saidBy(watcher.id, "tooMuch"));
 	}
 
 	/** Puts the hero on the ground of the town at a point: the village is built on terraces. */
@@ -791,7 +792,7 @@ export class Game {
 		this.items[material] = (this.items[material] ?? 0) + 1;
 		this.ui.setMaterials(this.items);
 		if (spot.job === "cut") this.show({ do: "reap", item: "grass", at: spot });
-		else if (this.village.watcher !== null) this.ui.toast(WORK_TALK.tooHard);
+		else if (this.village.watcher !== null) this.ui.toast(saidBy(this.village.watcher.id, "tooHard"));
 		const { x, z } = tileCenter(spot.tx, spot.tz);
 		const point = new Vector3(x, groundHeight(spot.tx, spot.tz) + 0.8, z).project(this.camera);
 		const { width, height } = screenSize();

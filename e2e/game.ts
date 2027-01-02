@@ -284,11 +284,16 @@ export async function closeDialogue(page: Page): Promise<void> {
 	);
 }
 
-/** 目の前の人や物に声をかけ、答えが出るまで話を進めて、`label` を選ぶ。続きの話があれば、閉じるまで進める。 */
-export async function choose(page: Page, label: string): Promise<void> {
+/** 目の前の人や物に声をかけ、答えが出るまで話を進めて、`label` を選ぶ。 */
+export async function answer(page: Page, label: string): Promise<void> {
 	const ready = async (): Promise<boolean> => (await ui.choices(page).count()) > 0;
 	await pressUntil(page, ready, () => page.keyboard.press("Space"), 120_000, 2);
 	await ui.choices(page).filter({ hasText: label }).click();
+}
+
+/** `answer` のあと、続きの話があれば、閉じるまで進める。 */
+export async function choose(page: Page, label: string): Promise<void> {
+	await answer(page, label);
 	await expect(ui.choices(page)).toHaveCount(0);
 	await closeDialogue(page);
 }

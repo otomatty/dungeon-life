@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EDIT_TEXT } from "../../../src/client/game/content.ts";
+import { ASK, EDIT_TEXT } from "../../../src/client/game/content.ts";
 import { Input } from "../../../src/client/game/input.ts";
 import { YARD } from "../../../src/client/game/map.ts";
 import { PlanEdit } from "../../../src/client/game/planEdit.ts";
@@ -67,7 +67,7 @@ describe("a touch screen held upright", () => {
 		ui.startDialogue({
 			speaker: "若者",
 			lines: ["どうする？"],
-			choices: ["これでお願い", "もう少し見ていて", "はじめから見せる", "やっぱり、いいよ"].map((label) => ({
+			choices: [ASK.edit, ASK.next, ASK.passOn, ASK.another, ASK.nothing].map((label) => ({
 				label,
 				choose: () => null,
 			})),
@@ -77,7 +77,7 @@ describe("a touch screen held upright", () => {
 		const pad = byId("dpad", HTMLDivElement).getBoundingClientRect();
 		const large = byId("touch-action", HTMLButtonElement).getBoundingClientRect();
 		const buttons = [...document.querySelectorAll("#dialogue-choices button"), ui.stoppedButton];
-		expect(buttons).toHaveLength(5);
+		expect(buttons).toHaveLength(6);
 		for (const button of buttons) {
 			const box = button.getBoundingClientRect();
 			const name = button.textContent;

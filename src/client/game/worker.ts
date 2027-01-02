@@ -4,6 +4,11 @@
 //   strolling --"watch me"--> watching --"please do that"--> working <--> stopped
 //   working --after the last card--> done --morning--> working
 //   working --around for ever, for nothing--> idle --after a while--> working
+//
+// Someone who has a job can also be sent to a neighbour, to tell them how it is done:
+//
+//   working --"teach them, too"--> calling --beside them--> telling --> working
+//   the neighbour: strolling or working --> listening --> working, by a copy of the plan
 
 import type { Area, Plan, Question } from "../../shared/plan.ts";
 import type { Resident, Spot } from "../../shared/save.ts";
@@ -23,6 +28,8 @@ const FOLLOW_NEAR = 1.3;
 const FOLLOW_FAR = 2.4;
 const CUT_SECONDS = 0.9;
 const HANDLE_SECONDS = 0.7;
+/** How long two people stand together until one has told the other how a job is done. */
+const TELL_SECONDS = 4;
 /** Someone who has stopped looks this often whether they can go on. */
 const LOOK_AGAIN_SECONDS = 1;
 /** Someone who finds nothing to do waits this long before they go through their cards once more. */
@@ -35,8 +42,20 @@ export type Stop =
 	/** There is no way to where the work is. */
 	| { why: "cutOff" };
 
-/** "idle": they have looked at all their cards, or at all that is to be done for ever, and found nothing to do. "done": they have finished for the day. */
-export type Condition = "strolling" | "watching" | "working" | "stopped" | "done" | "idle";
+/**
+ * "idle": they have looked at all their cards, or at all that is to be done for ever, and found nothing to do.
+ * "done": they have finished for the day. "calling": they are on their way to a neighbour, to tell them how their job is done.
+ */
+export type Condition =
+	| "strolling"
+	| "watching"
+	| "working"
+	| "stopped"
+	| "done"
+	| "idle"
+	| "calling"
+	| "telling"
+	| "listening";
 
 /** One thing to do before looking at the plan again. */
 interface Errand {
@@ -52,10 +71,20 @@ interface Job {
 	cards: readonly Card[];
 }
 
+/** Someone to be told how a job is done. */
+interface Visit {
+	to: Worker;
+	/** How long the two still have to talk. */
+	left: number;
+	onTold: () => void;
+}
+
 /** The village around a worker. */
 export interface Surroundings {
 	farm: Farm;
 	stores: Stores;
+	/** Everyone who can work, themselves included. */
+	workers: readonly Worker[];
 }
 
 const isSame = (a: TilePos, b: TilePos) => a.tx === b.tx && a.tz === b.tz;
@@ -64,6 +93,8 @@ export class Worker {
 	readonly items: Record<string, number>;
 	/** The tile cut during the last update, so that it can be drawn anew. */
 	justCut: TilePos | null = null;
+	/** Whom they finished telling about their job during the last update. */
+	justTold: Worker | null = null;
 	/** Why they stand still, or null while they can get on. */
 	stop: Stop | null = null;
 	/** True once they have stood before a store that had no room left. */
@@ -82,7 +113,10 @@ export class Worker {
 	/** True while they wait because they went around for nothing. */
 	private idle = false;
 	private lesson: Lesson | null = null;
-	/** Where the hero was when they last set out after them, or null while they stay where they are. */
+	private visit: Visit | null = null;
+	/** True while a neighbour tells them how a job is done: they listen where they are. */
+	private listening = false;
+	/** Where the one they go after was when they last set out after them, or null while they stay where they are. */
 	private followed: TilePos | null = null;
 	private homeward = false;
 
@@ -140,7 +174,12 @@ export class Worker {
 
 	/** Which of their cards they are at, or null while they are not at work. */
 	get current(): WorkCard | null {
-		return this.lesson === null && !this.idle ? this.course.card : null;
+		return this.lesson === null && this.visit === null && !this.idle ? this.course.card : null;
+	}
+
+	/** Whom they have been sent to, or null. */
+	get visiting(): Worker | null {
+		return this.visit?.to ?? null;
 	}
 
 	/** How many cards they can keep in mind, while they are being shown something. */
@@ -150,6 +189,11 @@ export class Worker {
 
 	get condition(): Condition {
 		if (this.lesson !== null) return "watching";
+		if (this.listening) return "listening";
+		if (this.visit !== null) {
+			if (this.stop !== null) return "stopped";
+			return this.visit.to.listening ? "telling" : "calling";
+		}
 		if (this.job === null) return "strolling";
 		if (this.course.ended) return this.course.fruitful ? "done" : "idle";
 		if (this.idle) return "idle";
@@ -201,6 +245,21 @@ export class Worker {
 		this.walker.setOut(this.routeTo(this.stroller.homeTile) ?? []);
 	}
 
+	/** Sets out to tell a neighbour how their job is done. Their own work rests until then. */
+	callOn(to: Worker, onTold: () => void) {
+		this.halt();
+		this.followed = null;
+		this.visit = { to, left: TELL_SECONDS, onTold };
+	}
+
+	/** Goes back to their own work, if they have been sent to someone. */
+	turnBack() {
+		if (this.visit === null) return;
+		this.visit.to.listening = false;
+		this.visit = null;
+		this.halt();
+	}
+
 	/** Takes on a job and begins with its first card. What they carry they keep. */
 	begin(job: Job) {
 		this.lesson = null;
@@ -217,9 +276,11 @@ export class Worker {
 	/** `hero`: where the hero is. */
 	update(deltaSec: number, hero: { x: number; z: number }) {
 		this.justCut = null;
+		this.justTold = null;
 		this.labouring = false;
-		if (this.waiting) this.walker.moving = false;
-		else if (this.lesson !== null) this.follow(deltaSec, hero);
+		if (this.waiting || this.listening) this.walker.moving = false;
+		else if (this.lesson !== null) this.goAfter(hero, FOLLOW_FAR, deltaSec, FOLLOW_SPEED);
+		else if (this.visit !== null) this.call(deltaSec, this.visit);
 		else if (this.job !== null) this.work(deltaSec);
 		else if (this.homeward) this.goHome(deltaSec);
 		else this.stroll(deltaSec, hero);
@@ -266,29 +327,75 @@ export class Worker {
 		this.stroller.z = this.z;
 	}
 
-	private follow(deltaSec: number, hero: { x: number; z: number }) {
-		const { walker } = this;
-		const distance = Math.hypot(hero.x - walker.x, hero.z - walker.z);
-		if (distance < FOLLOW_NEAR || (this.followed === null && distance < FOLLOW_FAR)) {
-			walker.stand();
-			walker.face(hero.x, hero.z);
+	/** Walks over to a neighbour and tells them about the job. Whoever has their plan being put right is let be until then. */
+	private call(deltaSec: number, visit: Visit) {
+		const { to } = visit;
+		if (this.stop !== null) {
+			this.pause -= deltaSec;
+			if (this.pause > 0) return;
+			this.stop = null;
 			this.followed = null;
-			return;
 		}
-		const tile = tileAt(hero.x, hero.z);
+		const went = this.goAfter(to, FOLLOW_NEAR, deltaSec, WALK_SPEED);
+		if (went === "cutOff") {
+			this.walker.stand();
+			this.stop = { why: "cutOff" };
+			this.pause = LOOK_AGAIN_SECONDS;
+		}
+		if (went !== "near" || to.waiting) return;
+		to.listening = true;
+		to.walker.face(this.x, this.z);
+		visit.left -= deltaSec;
+		if (visit.left > 0) return;
+		this.turnBack();
+		this.justTold = to;
+		visit.onTold();
+	}
+
+	/** Goes after someone who may be walking about. `far`: while they stand still, they set out only once the other is this far away. */
+	private goAfter(
+		other: { x: number; z: number },
+		far: number,
+		deltaSec: number,
+		speed: number,
+	): "near" | "walking" | "cutOff" {
+		const { walker } = this;
+		const distance = Math.hypot(other.x - walker.x, other.z - walker.z);
+		if (distance < FOLLOW_NEAR || (this.followed === null && distance < far)) {
+			walker.stand();
+			walker.face(other.x, other.z);
+			this.followed = null;
+			return "near";
+		}
+		const tile = tileAt(other.x, other.z);
 		if (this.followed === null || !isSame(tile, this.followed)) {
 			this.followed = tile;
-			walker.setOut(this.routeTo(tile) ?? []);
+			const route = this.routeTo(tile);
+			walker.setOut(route ?? []);
+			if (route === null) return "cutOff";
 		}
-		walker.walk(deltaSec, FOLLOW_SPEED);
+		walker.walk(deltaSec, speed);
+		return "walking";
 	}
 
 	private routeTo(goal: TilePos): TilePos[] | null {
 		return findRoute(this.around.farm, this.walker.tile, (tile) => isSame(tile, goal));
 	}
 
-	private routeBeside(goal: TilePos): TilePos[] | null {
-		return findRoute(this.around.farm, this.walker.tile, (tile) => isBeside(this.around.farm, tile, goal));
+	/**
+	 * The way to the nearest tile beside one of these, and which of them that is. People keep off the
+	 * tiles where others stand or are headed for, unless there is no other.
+	 */
+	private routeBeside(goals: readonly TilePos[]): { route: TilePos[]; at: TilePos } | null {
+		const { farm, workers } = this.around;
+		const from = this.walker.tile;
+		const beside = (tile: TilePos) => goals.find((goal) => isBeside(farm, tile, goal));
+		const isFree = (tile: TilePos) => workers.every((other) => other === this || !isSame(other.walker.end, tile));
+		const route =
+			findRoute(farm, from, (tile) => beside(tile) !== undefined && isFree(tile)) ??
+			findRoute(farm, from, (tile) => beside(tile) !== undefined);
+		const at = route === null ? undefined : beside(route.at(-1) ?? from);
+		return route === null || at === undefined ? null : { route, at };
 	}
 
 	private work(deltaSec: number) {
@@ -353,21 +460,20 @@ export class Worker {
 	}
 
 	private considerReaping(card: Extract<WorkCard, { do: "reap" }>): Errand | Stop | null {
-		const { farm } = this.around;
+		const { farm, workers } = this.around;
 		if (countOf(this.items, card.item) >= CARRY) return null;
 		if (card.count !== null && this.course.done >= card.count) return null;
 		const ripe = ripeTiles(farm, card.at);
-		if (ripe.length === 0) return null;
-		const within = (tile: TilePos) => ripe.find((spot) => isBeside(farm, tile, spot));
-		const from = this.walker.tile;
-		const route = findRoute(farm, from, (tile) => within(tile) !== undefined);
-		const at = route === null ? undefined : within(route.at(-1) ?? from);
-		if (route === null || at === undefined) {
+		// What someone else is about to cut is left to them, unless it is in the way to all the rest.
+		const left = ripe.filter((spot) => workers.every(({ errand }) => errand === null || !isSame(errand.at, spot)));
+		if (left.length === 0) return null;
+		const way = this.routeBeside(left) ?? this.routeBeside(ripe);
+		if (way === null) {
 			// What they have cut so far is brought home first. Only when they get at nothing is it worth a word.
 			return this.course.done > 0 ? null : { why: "cutOff" };
 		}
-		this.walker.setOut(route);
-		return { card, at, left: CUT_SECONDS };
+		this.walker.setOut(way.route);
+		return { card, at: way.at, left: CUT_SECONDS };
 	}
 
 	/** How many pieces more they are to fetch, to hold as many as the card says. */
@@ -384,9 +490,9 @@ export class Worker {
 		const at = stores.place(building);
 		if (at === null) return { why: "cutOff" };
 		if (!canDo && isBeside(farm, this.walker.tile, at)) return otherwise;
-		const route = this.routeBeside(at);
-		if (route === null) return { why: "cutOff" };
-		this.walker.setOut(route);
+		const way = this.routeBeside([at]);
+		if (way === null) return { why: "cutOff" };
+		this.walker.setOut(way.route);
 		return { card, at, left: HANDLE_SECONDS };
 	}
 

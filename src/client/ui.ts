@@ -5,8 +5,9 @@ import { ITEM_KINDS, ITEMS, MOBS, type ItemKind } from "./game/dungeon/content.t
 import { isOpen } from "./game/dungeon/floor.ts";
 import type { Run } from "./game/dungeon/run.ts";
 import { MATERIALS } from "./game/farm.ts";
-import type { PlanPanel, Sign } from "./game/signs.ts";
+import { spread, type PlanPanel, type Sign } from "./game/signs.ts";
 import type { Talk } from "./game/workTalk.ts";
+import { screenSize } from "./screen.ts";
 
 const CHARACTERS_PER_SECOND = 38;
 const TOAST_MS = 2400;
@@ -179,7 +180,8 @@ export class Ui {
 	private readonly planCards = element("plan-cards", HTMLOListElement);
 	private shownPlan = "";
 	private readonly tagBox = element("tags", HTMLDivElement);
-	private readonly tags = new Map<string, HTMLElement>();
+	/** The tags over the scene, and how much room each of them takes up. */
+	private readonly tags = new Map<string, { box: HTMLElement; state: string; width: number; height: number }>();
 
 	private readonly slots = new Map<ItemKind, HTMLButtonElement>();
 	private readonly rows = new Map<ItemKind, HTMLButtonElement>();
@@ -462,34 +464,45 @@ export class Ui {
 		if (this.stoppedButton.textContent !== label) this.stoppedButton.textContent = label;
 	}
 
-	/** Shows these over the scene, and takes away all others. */
+	/** Shows these over the scene, and takes away all others. Where two would overlap, the later one goes up. */
 	setTags(tags: readonly Tag[]) {
-		for (const [id, box] of this.tags) {
+		for (const [id, { box }] of this.tags) {
 			if (tags.some((tag) => tag.id === id)) continue;
 			box.remove();
 			this.tags.delete(id);
 		}
-		for (const tag of tags) {
-			let box = this.tags.get(tag.id);
-			if (box === undefined) {
-				box = create("div");
-				box.dataset["tag"] = tag.id;
-				this.tagBox.append(box);
-				this.tags.set(tag.id, box);
-			}
-			box.style.left = `${tag.x}px`;
-			box.style.top = `${tag.y}px`;
-			const state = JSON.stringify([tag.words, tag.goods, tag.full]);
-			if (box.dataset["state"] === state) continue;
-			box.dataset["state"] = state;
-			box.classList.toggle("is-speech", tag.words !== "");
-			box.classList.toggle("is-full", tag.full);
-			box.replaceChildren(tag.words);
-			if (tag.goods !== null) {
-				box.append(icon(tag.goods.icon), create("b", tag.goods.count));
-				this.fillIcons(box);
-			}
+		const drawn = tags.map((tag) => ({ ...this.drawTag(tag), x: tag.x, y: tag.y }));
+		for (const [index, y] of spread(drawn).entries()) {
+			const one = drawn[index];
+			if (one === undefined) continue;
+			one.box.style.left = `${one.x}px`;
+			one.box.style.top = `${y}px`;
 		}
+	}
+
+	/** Writes a tag anew if it says something else now, and returns it with the room it takes up. */
+	private drawTag(tag: Tag): { box: HTMLElement; width: number; height: number } {
+		// The letters are as large as the screen allows.
+		const state = JSON.stringify([tag.words, tag.goods, tag.full, screenSize()]);
+		const last = this.tags.get(tag.id);
+		if (last?.state === state) return last;
+		const box = last?.box ?? create("div");
+		if (last === undefined) {
+			box.dataset["tag"] = tag.id;
+			this.tagBox.append(box);
+		}
+		box.classList.toggle("is-speech", tag.words !== "");
+		box.classList.toggle("is-full", tag.full);
+		box.replaceChildren(tag.words);
+		if (tag.goods !== null) {
+			box.append(icon(tag.goods.icon), create("b", tag.goods.count));
+			this.fillIcons(box);
+		}
+		// What someone says is drawn a little higher, to leave room for the tip below it.
+		box.style.top = "0";
+		const drawn = { box, state, width: box.offsetWidth, height: box.offsetHeight - box.offsetTop };
+		this.tags.set(tag.id, drawn);
+		return drawn;
 	}
 
 	get dialogueOpen(): boolean {

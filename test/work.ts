@@ -28,11 +28,15 @@ export function startVillage(
 	farm = new Farm(VALLEY),
 	tallied = false,
 ): Scene {
-	const npc = NPCS.find(({ id }) => id === YOUNG_MAN);
-	if (npc === undefined) throw new Error("若者が NPCS にいません。");
 	const made = new Village({ ...newGame(1).village, ...village }, farm, tallied);
-	const stroller = new Wanderer(tileCenter(npc.tx, npc.tz), npc.wander, createRandom(3), farm.blocked);
-	return { farm, village: made, worker: made.addWorker(YOUNG_MAN, stroller) };
+	return { farm, village: made, worker: join({ farm, village: made }, YOUNG_MAN) };
+}
+
+/** 住民を 1 人、いつもの居場所で村に加える。 */
+export function join({ farm, village }: Pick<Scene, "farm" | "village">, id: string): Worker {
+	const npc = NPCS.find((one) => one.id === id);
+	if (npc === undefined) throw new Error(`${id} が NPCS にいません。`);
+	return village.addWorker(id, new Wanderer(tileCenter(npc.tx, npc.tz), npc.wander, createRandom(3), farm.blocked));
 }
 
 /** 時間を進める。`until` が真になったら、そこで止める。かかった秒数を返す。 */

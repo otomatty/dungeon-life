@@ -8,7 +8,9 @@ import type { Mark, Step } from "../src/shared/plan.ts";
 import type { Resident, SaveData } from "../src/shared/save.ts";
 import { expect, test } from "./fixtures.ts";
 import {
+	answer,
 	choose,
+	closeDialogue,
 	enterDungeonFromTown,
 	makeSave,
 	openGame,
@@ -210,6 +212,24 @@ test("the hero puts the cards right, and the villager goes round without stoppin
 	await page.reload();
 	await waitForLoaded(page);
 	await expect(ui.tag(page, COMPOST.id)).toHaveText(/^[1-9]/u);
+});
+
+test("a villager walks over to another and tells them how the job is done", async ({ page }) => {
+	test.setTimeout(400_000);
+	// 今日のぶんをすませた若者が、村の娘のいるあたりに立っている。
+	const village = villageAtWork({ tx: 28, tz: 32 }, { steps: [REAP, PUT], step: 2, carried: 7, stored: 4 });
+	await openGame(page, { save: makeSave({ tx: 29, tz: 32 }, { facing: "left", village }) });
+	await expect(ui.promptMain(page)).toContainText("話す");
+	await answer(page, "ほかの人に教えてほしい");
+	await answer(page, "村の娘");
+	// 話が終わるまでは、だれも動かない。
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText("教えに行くよ7");
+	await closeDialogue(page);
+	await expect(ui.tag(page, "youngWoman")).toHaveText("ふむふむ", { timeout: 120_000 });
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText("こうやって……7");
+	await expect(ui.toast(page)).toHaveText("村の娘「やり方は聞いたわ。わたしもやってみるわね」", { timeout: 180_000 });
+	await expect(ui.tag(page, "youngWoman")).toHaveCount(0);
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText("7");
 });
 
 test("the word of the village stays behind when the hero goes down into the dungeon", async ({ page }) => {
