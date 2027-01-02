@@ -16,8 +16,8 @@ import type { Wanderer } from "./wander.ts";
 
 const WALK_SPEED = 2.2;
 const FOLLOW_SPEED = 3.2;
-/** Someone who watches the hero stays this close, and only sets out again once the hero is this far away. */
-const FOLLOW_NEAR = 1.7;
+/** Someone who watches the hero comes this close, near enough to be spoken to, and only sets out again once the hero is this far away. */
+const FOLLOW_NEAR = 1.3;
 const FOLLOW_FAR = 2.4;
 const CUT_SECONDS = 0.9;
 const HANDLE_SECONDS = 0.7;
@@ -298,6 +298,8 @@ export class Worker {
 
 	/** Finds the next thing to do: on the card they are at, or on the first one after it that there is something to do for. */
 	private lookAtCards(cards: readonly Card[]) {
+		// What kept them may have been put right, or may no longer matter.
+		this.stop = null;
 		for (let card = cards[this.card]; card !== undefined; card = cards[this.card]) {
 			const next = this.consider(card);
 			if (next === null) {
@@ -308,10 +310,7 @@ export class Worker {
 			if ("why" in next) {
 				this.stop = next;
 				this.pause = LOOK_AGAIN_SECONDS;
-			} else {
-				this.stop = null;
-				this.errand = next;
-			}
+			} else this.errand = next;
 			return;
 		}
 	}
@@ -334,8 +333,7 @@ export class Worker {
 
 	private considerReaping(card: Extract<Card, { do: "reap" }>): Errand | Stop | null {
 		const { farm } = this.around;
-		// Nothing but the weeds of the wasteland grows yet.
-		if (card.item !== "grass" || countOf(this.items, card.item) >= CARRY) return null;
+		if (countOf(this.items, card.item) >= CARRY) return null;
 		if (card.count !== null && this.done >= card.count) return null;
 		const ripe = ripeTiles(farm, card.at);
 		if (ripe.length === 0) return null;

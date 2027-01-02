@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONVERSATIONS } from "../src/client/game/content.ts";
 import { heightAt, tileCenter, YARD } from "../src/client/game/map.ts";
-import { nearestTo, nextToLookAt, planToShow, signsOf } from "../src/client/game/signs.ts";
+import { landToShow, nearestTo, nextToLookAt, planToShow, signsOf } from "../src/client/game/signs.ts";
 import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./work.ts";
 
 describe("what hangs over the village", () => {
@@ -66,6 +66,25 @@ describe("the cards that are shown", () => {
 			cards: ["刈る 草・荒れ地", "置く 草・置き場"],
 			current: 0,
 		});
+	});
+});
+
+describe("the land that is framed", () => {
+	it("is what they have been shown, as far as there is something to cut", () => {
+		const { farm, village, worker } = startVillage();
+		expect(landToShow(village, farm)).toEqual([]);
+		village.teach(worker);
+		village.show({ do: "put", item: "grass", count: null, building: YARD.id });
+		expect(landToShow(village, farm)).toEqual([]);
+		village.show({ do: "reap", item: "grass", at: FIELD });
+		const land = landToShow(village, farm);
+		expect(land).toContainEqual(FIELD);
+		for (const { tx, tz } of land) expect(farm.jobAt(tx, tz)).toBe("cut");
+		farm.work(FIELD.tx, FIELD.tz);
+		expect(landToShow(village, farm)).toHaveLength(land.length - 1);
+		// 任せたあとは、枠を出さない。
+		village.entrust(worker);
+		expect(landToShow(village, farm)).toEqual([]);
 	});
 });
 

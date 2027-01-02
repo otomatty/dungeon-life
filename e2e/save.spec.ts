@@ -13,6 +13,7 @@ import {
 	ui,
 	waitForLoaded,
 	waitUntilStill,
+	walkUntil,
 } from "./game.ts";
 
 const BESIDE_CAMPFIRE = { tx: CAMPFIRE.tx, tz: CAMPFIRE.tz + 1 };
@@ -27,12 +28,8 @@ type GamePage = Parameters<typeof openGame>[0];
 /** 右へ少し歩いて止まり、最初の位置と違う場所に立つ。止まった位置を返す。 */
 async function walkAside(page: GamePage): Promise<{ x: number; z: number }> {
 	const before = await readSpot(page);
-	await page.keyboard.down("ArrowRight");
-	try {
-		await expect.poll(async () => (await readSpot(page)).x).toBeGreaterThan(before.x + 0.3);
-	} finally {
-		await page.keyboard.up("ArrowRight");
-	}
+	// 焚き火に手が届く所(右へ 1.1 まで)で止まる。
+	await walkUntil(page, "ArrowRight", async () => (await readSpot(page)).x > before.x + 0.3);
 	const stopped = await waitUntilStill(page);
 	expect(stopped.x).not.toBeCloseTo(before.x, 1);
 	return stopped;

@@ -41,16 +41,15 @@ import {
 import { newGame } from "./newGame.ts";
 import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
-import { nearestTo, nextToLookAt, planToShow, signsOf } from "./signs.ts";
+import { landToShow, nearestTo, nextToLookAt, planToShow, REACH, signsOf } from "./signs.ts";
 import { createTerrain, type Terrain } from "./terrain.ts";
 import { TEACHABLE, Village } from "./village.ts";
 import { VillageView } from "./villageView.ts";
-import { ripeTiles, type Worker } from "./worker.ts";
+import type { Worker } from "./worker.ts";
 import { talkAtStore, talkWithWorker } from "./workTalk.ts";
 
 const PLAYER_SPEED = 3.4;
 const PLAYER_RADIUS = 0.28;
-const INTERACT_DISTANCE = 1.5;
 const MAX_FRAME_SECONDS = 0.05;
 const CAMERA_FOLLOW_RATE = 6;
 const FOCUS_HEIGHT = 0.5;
@@ -451,8 +450,10 @@ export class Game {
 
 	/** Shows how the work of the village is getting on: what people say and carry, and how full the stores are. */
 	private showVillage() {
+		// The hero may have gone down into the dungeon just now: there, nothing of this is to be seen.
+		if (this.run !== null) return;
 		const { village, ui } = this;
-		const { stores, stopped, watcher } = village;
+		const { stores, stopped } = village;
 		this.villageView.showStores(stores);
 		const tags: Tag[] = [];
 		for (const { x, y, z, ...sign } of signsOf(village)) {
@@ -462,10 +463,7 @@ export class Game {
 		ui.setTags(tags);
 		ui.setStopped(stopped.length);
 		ui.setPlan(planToShow(village, ui.dialogueOpen ? this.spokenTo : null));
-		// The land that is left to whoever watches, as far as there is still something to cut.
-		this.villageView.markTiles(
-			(watcher?.cards ?? []).flatMap((card) => (card.do === "reap" ? ripeTiles(this.farm, card.at) : [])),
-		);
+		this.villageView.markTiles(landToShow(village, this.farm));
 	}
 
 	/** Where a point of the world is on the screen, in CSS pixels, or null when it lies outside. */
@@ -756,7 +754,7 @@ export class Game {
 		this.farmView.showTile(this.farm, spot);
 		this.items[material] = (this.items[material] ?? 0) + 1;
 		this.ui.setMaterials(this.items);
-		if (spot.job === "cut") this.show({ do: "reap", item: material, at: spot });
+		if (spot.job === "cut") this.show({ do: "reap", item: "grass", at: spot });
 		else if (this.village.watcher !== null) this.ui.toast(WORK_TALK.tooHard);
 		const { x, z } = tileCenter(spot.tx, spot.tz);
 		const point = new Vector3(x, groundHeight(spot.tx, spot.tz) + 0.8, z).project(this.camera);
@@ -767,7 +765,7 @@ export class Game {
 	private findInteractable(): Interactable | null {
 		const { facing, object } = this.player;
 		const { x, z } = object.position;
-		return nearestTo(this.interactables, { x, z, facing }, INTERACT_DISTANCE);
+		return nearestTo(this.interactables, { x, z, facing }, REACH);
 	}
 
 	/** Jumps the camera straight to the player, with no easing (used at start-up and after loading). */

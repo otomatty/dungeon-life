@@ -1,14 +1,17 @@
 import type { Facing } from "../../shared/save.ts";
 import { complaint, CONVERSATIONS, describeCard, TEXT } from "./content.ts";
-import { heightAt, STORES, tileCenter } from "./map.ts";
+import type { Farm } from "./farm.ts";
+import { heightAt, STORES, tileCenter, type TilePos } from "./map.ts";
 import { countOf } from "./stores.ts";
 import type { Village } from "./village.ts";
-import type { Worker } from "./worker.ts";
+import { ripeTiles, type Worker } from "./worker.ts";
 import { facingTowards } from "./wander.ts";
 
 // What the player is told about the work of the village: what hangs over people's heads and over
 // the stores, and the cards of a plan. Where it goes on the screen is up to Game.ts and ui.ts.
 
+/** How far away the hero can talk to someone, or look into something. */
+export const REACH = 1.5;
 /** How high a tag hangs over someone's feet, and over the ground of a store, in world units. */
 const HEAD_HEIGHT = 1.45;
 const STORE_HEIGHT = 1.3;
@@ -81,6 +84,11 @@ export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanP
 		cards: worker.cards.map((card) => describeCard(card)),
 		current: worker.current,
 	};
+}
+
+/** The land that is being left to whoever is watching, as far as there is still something to cut. */
+export function landToShow({ watcher }: Village, farm: Farm): TilePos[] {
+	return (watcher?.cards ?? []).flatMap((card) => (card.do === "reap" ? ripeTiles(farm, card.at) : []));
 }
 
 /** Whom to look at next: the one after `last`, and after the last of them nobody, which is the hero again. */

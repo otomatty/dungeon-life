@@ -53,6 +53,7 @@ bun run test
 - 迷宮に入るテストは、`?seed=` と `?floor=` で種と階を固定する。運に左右される筋書きは、種と階を選んで毎回同じにする。
 - コンソールに `console.error` や `pageerror` が出たら、fixture がテストを失敗にする。
   無害と分かったものだけ、理由を書いて `KNOWN_HARMLESS` に足す。まとめて握りつぶさない。
+- 目当ての所まで歩くときは `game.ts` の `walkUntil` と `walkUntilPrompt` を使う。`expect` の既定では確かめる間隔が 1 秒まで空き、通り過ぎることがある。
 - 長い距離は歩かない。`openGame` の `save` で主人公を入口や住人の前に置く。`src/` に出しているのは、主人公の位置を
   読むための `body` の `data-player-x` / `data-player-z` だけで、テスト専用の裏口は作らない。
 - 失敗したときは `test-results/` に画面の画像が残る。CI は失敗したときだけ `test-results/` と `playwright-report/` を成果物にする。

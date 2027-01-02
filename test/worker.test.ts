@@ -6,6 +6,7 @@ import { createRandom, pick, randomInt } from "../src/client/game/random.ts";
 import { parseSaveData, type SaveData } from "../src/shared/save.ts";
 import type { Step } from "../src/shared/plan.ts";
 import { newGame } from "../src/client/game/newGame.ts";
+import { REACH } from "../src/client/game/signs.ts";
 import { forEachSeed } from "./seeds.ts";
 import { VALLEY } from "./valley.ts";
 import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN, type Scene } from "./work.ts";
@@ -145,6 +146,20 @@ describe("someone who has been given a job", () => {
 		expect(worker.items["grass"]).toBe(1);
 	});
 
+	it("no longer calls for help once there is nothing left to get at", () => {
+		const deep = { tx: 60, tz: 28, width: 1, depth: 1 };
+		const scene = startVillage(withPlan([{ ...REAP, at: deep }]));
+		const { farm, village, worker } = scene;
+		pass(scene, 5, () => worker.stop !== null);
+		expect(village.stopped).toEqual([worker]);
+		// 着けなかった 1 マスを、主人公が刈った。
+		farm.work(deep.tx, deep.tz);
+		pass(scene, 5, () => worker.condition === "idle");
+		expect(worker.condition).toBe("idle");
+		expect(worker.stop).toBeNull();
+		expect(village.stopped).toEqual([]);
+	});
+
 	it("brings home what they could cut, though some of it lay out of reach", () => {
 		const scene = startVillage(withPlan([{ ...REAP, at: { tx: 60, tz: 25, width: 1, depth: 4 } }, PUT]));
 		const { farm, village, worker } = scene;
@@ -191,14 +206,13 @@ describe("someone who has been given a job", () => {
 	it("is not put off when the hero is quicker, or the work is for nobody", () => {
 		const scene = startVillage(
 			withPlan([
-				{ ...REAP, item: "wheat" },
 				{ ...PUT, item: "wheat" },
 				{ ...REAP, at: { tx: 48, tz: 25, width: 1, depth: 1 } },
 			]),
 		);
 		const { farm, worker } = scene;
 		pass(scene, 20, () => worker.labouring);
-		expect(worker.current).toBe(2);
+		expect(worker.current).toBe(1);
 		farm.work(48, 25);
 		pass(scene, 20, () => worker.condition !== "working");
 		expect(worker.condition).toBe("idle");
@@ -239,8 +253,8 @@ describe("someone who is being shown a job", () => {
 		expect(worker.condition).toBe("watching");
 		const away = (hero: { x: number; z: number }) => Math.hypot(worker.x - hero.x, worker.z - hero.z);
 		expect(away(ASIDE)).toBeGreaterThan(15);
-		pass(scene, 60, () => away(ASIDE) < 1.7);
-		expect(away(ASIDE)).toBeLessThan(1.7);
+		pass(scene, 60, () => away(ASIDE) < REACH);
+		expect(away(ASIDE)).toBeLessThan(REACH);
 		pass(scene, 1);
 		expect(worker.moving).toBe(false);
 		// 少し離れただけでは動かない。遠くへ行くと、ついて来る。
@@ -249,8 +263,8 @@ describe("someone who is being shown a job", () => {
 		pass(scene, 2, () => false, near);
 		expect({ x: worker.x, z: worker.z }).toEqual(spot);
 		const far = tileCenter(60, 23);
-		pass(scene, 20, () => away(far) < 1.7, far);
-		expect(away(far)).toBeLessThan(1.7);
+		pass(scene, 20, () => away(far) < REACH, far);
+		expect(away(far)).toBeLessThan(REACH);
 	});
 
 	it("stays where they are when there is no way to the hero", () => {
@@ -266,7 +280,7 @@ describe("someone who is being shown a job", () => {
 		const { village, worker } = scene;
 		const home = { x: worker.x, z: worker.z };
 		village.teach(worker);
-		pass(scene, 60, () => Math.hypot(worker.x - ASIDE.x, worker.z - ASIDE.z) < 1.7);
+		pass(scene, 60, () => Math.hypot(worker.x - ASIDE.x, worker.z - ASIDE.z) < REACH);
 		expect(worker.letsPass).toBe(true);
 		worker.stopWatching();
 		expect(worker.condition).toBe("strolling");
@@ -369,6 +383,7 @@ describe("a worker in a save", () => {
 
 	it.each([
 		["a card that nobody can do yet", withPlan([{ ...REAP, do: "till" }])],
+		["reaping something that does not grow yet", withPlan([{ ...REAP, item: "wheat" }, PUT])],
 		["cards inside of cards", withPlan([{ do: "repeat", times: null, steps: [REAP] }])],
 		["a card that says nothing of where", withPlan([{ ...PUT, at: null }])],
 		["a card that says nothing of what", withPlan([{ ...PUT, item: null }])],
@@ -387,9 +402,9 @@ describe("a worker in a save", () => {
 function randomSteps(seed: number): Step[] {
 	const random = createRandom(seed);
 	return Array.from({ length: randomInt(random, 0, 6) }, () => {
-		const item = random() < 0.9 ? "grass" : "wheat";
 		const count = random() < 0.5 ? null : randomInt(random, 0, 15);
 		const work = pick(random, ["reap", "reap", "put", "take"] as const);
+		const item = work === "reap" || random() < 0.8 ? "grass" : "wheat";
 		if (work !== "reap") return { do: work, item, count, at: { building: random() < 0.9 ? YARD.id : "b7" } };
 		const [tx, tz] = [randomInt(random, 40, 74), randomInt(random, 12, 39)];
 		return { do: work, item, count, at: { tx, tz, width: randomInt(random, 0, 9), depth: randomInt(random, 0, 9) } };

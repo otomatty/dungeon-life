@@ -1,11 +1,22 @@
 // 通しのテスト(#72): 住民に仕事を見せて任せる → 住民が働く → 困ると止まって理由を言う → 片づけると続きをやる。
 //
 // 若者の家は荒れ地から遠いので、はじめから荒れ地のそばにいるセーブを使い、長い距離を歩かない。
-import { tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
+import { DUNGEON_ENTRANCE, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
 import type { Step } from "../src/shared/plan.ts";
 import type { Resident, SaveData } from "../src/shared/save.ts";
 import { expect, test } from "./fixtures.ts";
-import { choose, makeSave, openGame, readSpot, ui, waitForLoaded, walkUntil } from "./game.ts";
+import {
+	choose,
+	enterDungeonFromTown,
+	makeSave,
+	openGame,
+	returnToTown,
+	readSpot,
+	ui,
+	waitForLoaded,
+	walkUntil,
+	walkUntilPrompt,
+} from "./game.ts";
 
 const YOUNG_MAN = "youngMan";
 const PLAN = "plan-youngMan";
@@ -54,25 +65,19 @@ test("a villager learns a job by watching, and does it alone, also after a reloa
 	await expect(ui.promptMain(page)).toContainText("話す");
 	await choose(page, "別の仕事を見せる");
 
-	await walkUntil(page, "ArrowDown", () => expect(ui.promptMain(page)).toContainText("刈る"));
+	await walkUntilPrompt(page, "ArrowDown", "刈る");
 	await page.keyboard.press("Space");
 	await expect(ui.cards(page)).toHaveText(["刈る 草・荒れ地"]);
 	// 置き場は 1 マス西で、道の向こう。
 	const west = tileCenter(YARD.tx, YARD.tz).x + 0.3;
-	await walkUntil(page, "ArrowLeft", () => expect.poll(async () => (await readSpot(page)).x).toBeLessThan(west));
-	await walkUntil(page, "ArrowUp", () => expect(ui.promptMain(page)).toContainText("見る"));
+	await walkUntil(page, "ArrowLeft", async () => (await readSpot(page)).x < west);
+	await walkUntilPrompt(page, "ArrowUp", "見る");
 	await choose(page, "草を置く(1)");
 	await expect(ui.cards(page)).toHaveText(["刈る 草・荒れ地", "置く 草・置き場"]);
 	await expect(ui.tag(page, YARD.id)).toHaveText("5 / 12");
 
-	// 若者はついて来て、そばに立っている。そちらを向けば話せる。
-	await page.keyboard.press("ArrowRight", { delay: 200 });
-	await expect(async () => {
-		if (!((await ui.promptMain(page).textContent()) ?? "").includes("話す")) {
-			await page.keyboard.press("ArrowDown", { delay: 200 });
-		}
-		await expect(ui.promptMain(page)).toContainText("話す", { timeout: 5000 });
-	}).toPass({ timeout: 120_000 });
+	// 若者はついて来て、声の届く所に立っている。置き場から道のほうへ向き直れば話せる。
+	await walkUntilPrompt(page, "ArrowRight", "話す");
 	await choose(page, "これでお願い");
 	await expect(page.locator("#plan")).toBeHidden();
 
@@ -110,4 +115,15 @@ test("a villager who cannot go on waits, and goes on once the hero has put it ri
 	await expect(ui.stopped(page)).toBeHidden();
 	await expect(ui.tag(page, YARD.id)).toHaveText("4 / 12");
 	await expect(ui.tag(page, YOUNG_MAN)).toHaveCount(0);
+});
+
+test("the word of the village stays behind when the hero goes down into the dungeon", async ({ page }) => {
+	const village = villageAtWork({ tx: 47, tz: 23 }, { steps: [REAP, PUT], step: 1, carried: 4, stored: 12 });
+	const inFront = { tx: DUNGEON_ENTRANCE.tx - 1, tz: DUNGEON_ENTRANCE.tz };
+	await openGame(page, { seed: 123, floor: 1, save: makeSave(inFront, { village }) });
+	await expect(ui.stopped(page)).toHaveText("1人が手を止めている");
+	await enterDungeonFromTown(page);
+	await expect(ui.stopped(page)).toBeHidden();
+	await returnToTown(page);
+	await expect(ui.stopped(page)).toBeVisible();
 });

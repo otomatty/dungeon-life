@@ -4,14 +4,17 @@
 import type { Area, Plan } from "../../shared/plan.ts";
 import { MAP_DEPTH, MAP_WIDTH, type TilePos } from "./map.ts";
 
-/** A piece of work someone can do. The other kinds of cards come later (#72, #32). */
+/**
+ * A piece of work someone can do. The other kinds of cards come later (#72, #32), and nothing but
+ * the weeds of the wasteland grows yet.
+ */
 export type Card =
-	| { do: "reap"; item: string; count: number | null; at: Area }
+	| { do: "reap"; item: "grass"; count: number | null; at: Area }
 	| { do: "take" | "put"; item: string; count: number | null; at: { building: string } };
 
 /** Something the hero has just done in front of someone who watches. */
 export type Deed =
-	| { do: "reap"; item: string; at: TilePos }
+	| { do: "reap"; item: "grass"; at: TilePos }
 	| { do: "take" | "put"; item: string; count: number | null; building: string };
 
 /** How many pieces of one kind someone can carry. */
@@ -32,7 +35,7 @@ export function cardsOf(plan: Plan): Card[] | null {
 		if (step.do === "repeat" || step.do === "if") return null;
 		const { item, count, at } = step;
 		if (item === null || at === null) return null;
-		if (step.do === "reap" && "width" in at) cards.push({ do: "reap", item, count, at });
+		if (step.do === "reap" && item === "grass" && "width" in at) cards.push({ do: "reap", item, count, at });
 		else if ((step.do === "take" || step.do === "put") && "building" in at)
 			cards.push({ do: step.do, item, count, at });
 		else return null;
@@ -80,12 +83,11 @@ export class Lesson {
 		const last = this.learned.at(-1);
 		if (last !== undefined && goesOn(last, deed)) return "known";
 		if (this.learned.length >= this.limit) return "tooMuch";
-		const { item } = deed;
-		if (deed.do === "reap") this.learned.push({ do: "reap", item, count: null, at: areaAround(deed.at) });
+		if (deed.do === "reap") this.learned.push({ do: "reap", item: deed.item, count: null, at: areaAround(deed.at) });
 		else {
 			// The hero may have taken more than anyone else can carry.
 			const count = deed.count === null ? null : Math.min(deed.count, CARRY);
-			this.learned.push({ do: deed.do, item, count, at: { building: deed.building } });
+			this.learned.push({ do: deed.do, item: deed.item, count, at: { building: deed.building } });
 		}
 		return "new";
 	}

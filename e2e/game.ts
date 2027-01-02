@@ -293,11 +293,23 @@ export async function choose(page: Page, label: string): Promise<void> {
 	await closeDialogue(page);
 }
 
-/** `done()` が真になるまで、向きのキーを押し続けて歩く。 */
-export async function walkUntil(page: Page, key: string, done: () => Promise<void>): Promise<void> {
+/**
+ * `done()` が真になるまで、向きのキーを押し続けて歩く。確かめる間隔は短く決める。
+ * `expect` の既定では間隔が 1 秒まで空き、コマ数の多い環境では、目当ての所を通り過ぎてしまう。
+ */
+export async function walkUntil(page: Page, key: string, done: () => Promise<boolean>): Promise<void> {
 	await page.keyboard.down(key);
-	await done();
-	await page.keyboard.up(key);
+	try {
+		await expect.poll(done, { intervals: [20], timeout: 60_000 }).toBe(true);
+	} finally {
+		await page.keyboard.up(key);
+	}
+}
+
+/** 大きいボタンの案内に `label` が出るまで歩く。 */
+export async function walkUntilPrompt(page: Page, key: string, label: string): Promise<void> {
+	await walkUntil(page, key, async () => ((await ui.promptMain(page).textContent()) ?? "").includes(label));
+	await expect(ui.promptMain(page)).toContainText(label);
 }
 
 /** 迷宮で Space を 1 回押し、手数が 1 つ進むのを待つ。待ちのあいだに押しても覚えられて、次の 1 手になる。進んだあとの手数を返す。 */

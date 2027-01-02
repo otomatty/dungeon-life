@@ -167,7 +167,7 @@ describe("learning by watching", () => {
 	});
 
 	it("needs no new card for more of the same, but one for another place and one for doing it again later", () => {
-		const lesson = new Lesson(6);
+		const lesson = new Lesson(7);
 		expect([cut(48, 25), cut(49, 25), cut(50, 27), cut(51, 25)].map((deed) => lesson.watch(deed))).toEqual([
 			"new",
 			"known",
@@ -181,8 +181,8 @@ describe("learning by watching", () => {
 			"known",
 			"new",
 		]);
-		expect(lesson.watch({ ...cut(51, 25), item: "wheat" })).toBe("new");
-		expect(lesson.cards).toHaveLength(6);
+		expect([put, { ...put, item: "wheat" }].map((deed) => lesson.watch(deed))).toEqual(["new", "new"]);
+		expect(lesson.cards).toHaveLength(7);
 	});
 
 	it("is over once there is no more room in their head", () => {
