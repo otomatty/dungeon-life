@@ -3,26 +3,39 @@
 
 import type { Plan } from "../../shared/plan.ts";
 import type { SaveData } from "../../shared/save.ts";
-import { cardLimit, cardsOf, type Deed } from "./cards.ts";
+import { cardLimit, cardsOf, type Card, type Deed } from "./cards.ts";
 import type { Farm } from "./farm.ts";
+import { PlanEdit } from "./planEdit.ts";
 import { Stores } from "./stores.ts";
 import type { Wanderer } from "./wander.ts";
 import { Worker } from "./worker.ts";
 
 /** Who can be taught a job. One to begin with; the others follow with the next step of #72. */
 export const TEACHABLE: readonly string[] = ["youngMan"];
+/** The tally stick, among the things the hero has at hand. With it, the cards of a plan can be put right. */
+export const TALLY = "tally";
+/** Until the village goes through its stages (#30), the tally stick brings what belongs to this one. */
+const TALLY_STAGE = 2;
+/** How many earlier shapes of someone's plan are kept in mind, until the game is closed. */
+const KEPT_SHAPES = 10;
 
 export class Village {
 	readonly stores: Stores;
 	readonly workers: Worker[] = [];
 	private readonly plans: Map<string, Plan>;
+	/** The shapes that plans had before they were changed, the oldest first, by the one who works by them. */
+	private readonly earlier = new Map<string, readonly (readonly Card[])[]>();
 
-	/** `origin`: the village as the save tells of it. What is not in use yet is handed back as it was. */
+	/**
+	 * `origin`: the village as the save tells of it. What is not in use yet is handed back as it was.
+	 * `tallied`: whether the hero has the tally stick.
+	 */
 	constructor(
 		private readonly origin: SaveData["village"],
 		private readonly farm: Farm,
+		private tallied = false,
 	) {
-		this.stores = new Stores(origin.buildings);
+		this.stores = new Stores(origin.buildings, tallied);
 		this.plans = new Map(origin.plans.map((plan) => [plan.id, plan]));
 	}
 
@@ -47,10 +60,51 @@ export class Village {
 		return this.workers.find((worker) => worker.condition === "watching") ?? null;
 	}
 
-	/** Asks someone to watch. Only one at a time: whoever watched before is let go. */
-	teach(worker: Worker) {
+	/** True once the hero has the tally stick. */
+	get hasTally(): boolean {
+		return this.tallied;
+	}
+
+	/** True when it is time for the tally stick: someone did not know where to put things. */
+	get needsTally(): boolean {
+		return !this.tallied && this.workers.some(({ foundFull }) => foundFull);
+	}
+
+	/** The hero is given the tally stick, and told what the compost is good for. */
+	receiveTally() {
+		this.tallied = true;
+		this.stores.compostInUse = true;
+	}
+
+	/** How many cards someone can keep in mind. */
+	private get limit(): number {
+		return cardLimit(Math.max(this.origin.stage, this.tallied ? TALLY_STAGE : 1));
+	}
+
+	/**
+	 * Asks someone to watch. Only one at a time: whoever watched before is let go.
+	 * `further`: what they are shown comes after the cards of the job they have.
+	 */
+	teach(worker: Worker, further = false) {
 		this.watcher?.stopWatching();
-		worker.watch(cardLimit(this.origin.stage));
+		worker.watch(this.limit, further ? worker.jobCards : []);
+	}
+
+	/** Takes up someone's plan to put it right. They wait until it is given back to them. */
+	takePlan(worker: Worker): PlanEdit {
+		worker.waiting = true;
+		return new PlanEdit(worker.jobCards, this.limit, this.earlier.get(worker.id));
+	}
+
+	/**
+	 * Gives someone their plan back, and returns whether it is another now. Without an `edit`, or
+	 * when nothing is different, they go on where they were.
+	 */
+	returnPlan(worker: Worker, edit: PlanEdit | null): boolean {
+		worker.waiting = false;
+		if (edit === null || !edit.changed || edit.size === 0) return false;
+		this.give(worker, edit.cards);
+		return true;
 	}
 
 	/** Shows whoever is watching what the hero has just done. */
@@ -60,13 +114,8 @@ export class Village {
 
 	/** Leaves the work that was shown to whoever watched it. False when they have not seen any yet. */
 	entrust(worker: Worker): boolean {
-		const { cards } = worker;
-		if (worker.condition !== "watching" || cards.length === 0) return false;
-		const plan: Plan = { id: `plan-${worker.id}`, steps: [...cards] };
-		const before = worker.planId;
-		worker.begin({ plan, cards: [...cards] });
-		if (before !== null && !this.isUsed(before)) this.plans.delete(before);
-		this.plans.set(plan.id, plan);
+		if (worker.seen.length === 0) return false;
+		this.give(worker, worker.cards);
 		return true;
 	}
 
@@ -85,6 +134,17 @@ export class Village {
 			if (resident !== null && !residents.some(({ id }) => id === worker.id)) residents.push(resident);
 		}
 		return { buildings: this.stores.draw(), residents, plans: [...this.plans.values()] };
+	}
+
+	/** Has someone work by these cards, from the first one on. What they worked by before is kept in mind. */
+	private give(worker: Worker, cards: readonly Card[]) {
+		const [shapes, last] = [this.earlier.get(worker.id) ?? [], worker.jobCards];
+		if (last.length > 0) this.earlier.set(worker.id, [...shapes, last].slice(-KEPT_SHAPES));
+		const plan: Plan = { id: `plan-${worker.id}`, steps: cards };
+		const before = worker.planId;
+		worker.begin({ plan, cards });
+		if (before !== null && !this.isUsed(before)) this.plans.delete(before);
+		this.plans.set(plan.id, plan);
 	}
 
 	/** True while someone works by a plan. */

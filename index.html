@@ -85,6 +85,32 @@
 			<!-- Over people's heads and over the stores: what they say, what they carry, how much there is. -->
 			<div id="tags"></div>
 
+			<!-- Where the cards of a plan are put right (planEditor.ts): the cards on the right, and on the left, -->
+			<!-- under the village, what can be done with them. -->
+			<section id="plan-edit" aria-label="段取りを直す" hidden>
+				<div id="plan-edit-tools">
+					<p id="plan-edit-hint" role="status"></p>
+					<div id="plan-edit-new" role="group" aria-label="札を足す"></div>
+					<div id="plan-edit-card" role="group" aria-label="選んだ札を変える" hidden>
+						<button id="plan-edit-less" class="ui-btn" type="button">−</button>
+						<output id="plan-edit-amount"></output>
+						<button id="plan-edit-more" class="ui-btn" type="button">＋</button>
+						<button id="plan-edit-question" class="ui-btn" type="button"></button>
+						<button id="plan-edit-place" class="ui-btn" type="button"></button>
+						<button id="plan-edit-remove" class="ui-btn" type="button"></button>
+					</div>
+					<div role="group" aria-label="終える">
+						<button id="plan-edit-undo" class="ui-btn" type="button"></button>
+						<button id="plan-edit-cancel" class="ui-btn" type="button"></button>
+						<button id="plan-edit-keep" class="ui-btn" type="button"></button>
+					</div>
+				</div>
+				<div id="plan-edit-sheet" class="ui-window-parchment">
+					<header><b id="plan-edit-title"></b><span id="plan-edit-size"></span></header>
+					<ol id="plan-edit-rows"></ol>
+				</div>
+			</section>
+
 			<section id="inventory" class="ui-window-parchment" aria-label="持ち物" hidden>
 				<header>
 					<h2>持ち物</h2>

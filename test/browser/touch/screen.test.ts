@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
+import { EDIT_TEXT } from "../../../src/client/game/content.ts";
 import { Input } from "../../../src/client/game/input.ts";
+import { YARD } from "../../../src/client/game/map.ts";
+import { PlanEdit } from "../../../src/client/game/planEdit.ts";
+import { PlanEditor } from "../../../src/client/planEditor.ts";
 import { playPoint, screenSize, watchScreen } from "../../../src/client/screen.ts";
 import { Ui } from "../../../src/client/ui.ts";
 import { byId, isVisible, usePage } from "../page.ts";
+
+/** 札で直す画面の、見えているボタン。 */
+const editButtons = () =>
+	[...byId("plan-edit", HTMLElement).querySelectorAll("button")].filter((one) => one.checkVisibility());
+/** 指で押せる大きさで、画面の中にある。 */
+const expectFingerSized = (button: HTMLButtonElement) => {
+	const box = button.getBoundingClientRect();
+	expect(Math.min(box.width, box.height), button.textContent).toBeGreaterThanOrEqual(44);
+	expect(box.left, button.textContent).toBeGreaterThanOrEqual(0);
+	expect(box.bottom, button.textContent).toBeLessThanOrEqual(window.innerHeight);
+};
 
 // このテストは、指で触る端末を縦に持った画面(幅が高さより小さい)として動く。
 describe("a touch screen held upright", () => {
@@ -76,6 +91,28 @@ describe("a touch screen held upright", () => {
 				expect(apart, name).toBe(true);
 			}
 		}
+	});
+
+	it("makes the cards of a plan, and all that is done with them, large enough for a finger", () => {
+		watchScreen();
+		const when = { is: "atLeast", building: YARD.id, item: "grass", count: 10 } as const;
+		const put = { do: "put", item: "grass", count: null, at: { building: YARD.id } } as const;
+		new PlanEditor().open(
+			"若者の段取り",
+			new PlanEdit([{ do: "if", when, steps: [], otherwise: [] }, put], 12),
+			() => {},
+		);
+		expect([isVisible("dpad"), isVisible("touch-action")]).toEqual([false, false]);
+		expect(editButtons()).toHaveLength(7);
+		for (const button of editButtons()) expectFingerSized(button);
+		editButtons()
+			.find(({ textContent }) => textContent.includes("たまったら") && !textContent.startsWith("＋"))
+			?.click();
+		// 札を手に持つと、置く所と道具が大きいままで、ほかの札だけが低くなる。
+		const large = editButtons().filter(({ textContent }) => !textContent.startsWith("置く"));
+		expect(large.map(({ textContent }) => textContent)).toContain(EDIT_TEXT.put);
+		expect(large.map(({ textContent }) => textContent)).toContain(EDIT_TEXT.question);
+		for (const button of large) expectFingerSized(button);
 	});
 
 	it("steers the right way when the arrows are touched on the turned page", () => {

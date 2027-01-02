@@ -11,7 +11,10 @@ import { ripeTiles } from "../src/client/game/worker.ts";
 import { REACH } from "../src/client/game/signs.ts";
 import { forEachSeed } from "./seeds.ts";
 import { VALLEY } from "./valley.ts";
-import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN, type Scene } from "./work.ts";
+import { ASIDE, entrustMowing, FIELD, pass, startVillage as startAnyVillage, YOUNG_MAN, type Scene } from "./work.ts";
+
+/** 札の働き方を確かめるので、肥やしの山も使える村で始める。 */
+const startVillage = (village?: Partial<SaveData["village"]>, farm?: Farm) => startAnyVillage(village, farm, true);
 
 /** 村の様子をセーブに書いて、読み直す。 */
 function reload({ farm, village }: Scene): Scene {

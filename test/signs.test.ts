@@ -7,7 +7,12 @@ import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./wo
 
 describe("what hangs over the village", () => {
 	it("is how full the yard is, and nothing over someone who has nothing to say", () => {
-		const { village } = startVillage();
+		const before = signsOf(startVillage().village);
+		expect(
+			before.map(({ id }) => id),
+			"nobody uses the old pen yet",
+		).toEqual([YARD.id]);
+		const { village } = startVillage({}, undefined, true);
 		const signs = signsOf(village);
 		expect(signs.map(({ id }) => id)).toEqual([YARD.id, COMPOST.id]);
 		const { x, z } = tileCenter(YARD.tx, YARD.tz);

@@ -377,8 +377,8 @@ button {
 }
 
 /*
- * What someone has been taught, on the right, above the large button. Only to be read for now, so
- * the rows are low. They get 44 px, large enough for a finger, once the cards can be moved (#72).
+ * What someone has been taught, on the right, above the large button. Only to be read, so the rows
+ * are low: the cards are put right in #plan-edit, where they are large enough for a finger.
  */
 #plan {
 	position: absolute;
@@ -424,6 +424,162 @@ button {
 #plan-cards li[aria-current] {
 	border-color: #c8912c;
 	background: rgb(255 244 204 / 75%);
+}
+
+/*
+ * Where the cards of a plan are put right. The cards fill the right half; the one who works by them
+ * stands in the left half, above the buttons (Game.ts moves the camera). The rows and the buttons
+ * are at least 44 px high, large enough for a finger. Only while a card is in hand, the other
+ * cards make themselves small, so that the places for it fit on the screen.
+ */
+#plan-edit {
+	position: absolute;
+	inset: calc(0.6em + var(--safe-top)) calc(0.8em + var(--safe-right)) calc(0.6em + var(--safe-bottom))
+		calc(0.8em + var(--safe-left));
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.6em;
+}
+
+#plan-edit[hidden] {
+	display: none;
+}
+
+#plan-edit-sheet {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+#plan-edit-sheet header {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.5em;
+	border-bottom: 2px solid #8a6234;
+}
+
+#plan-edit-size {
+	font-variant-numeric: tabular-nums;
+}
+
+#plan-edit-rows {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	margin: 0;
+	padding: 0.2em 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	pointer-events: auto;
+	/* The page may be turned, and then up and down are left and right to the browser. */
+	touch-action: pan-x pan-y;
+	list-style: none;
+}
+
+#plan-edit-rows li {
+	margin: 0 0.2em 0.2em calc(0.2em + var(--depth) * 1.6em);
+}
+
+#plan-edit-rows button {
+	display: block;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 0.6em;
+	border: 2px solid rgb(60 38 16 / 55%);
+	border-left-width: 0.5em;
+	border-radius: 2px;
+	color: #2b1a0c;
+	text-align: left;
+	text-shadow: none;
+}
+
+#plan-edit-rows .is-work {
+	background: #ecd08a;
+}
+
+#plan-edit-rows .is-repeat {
+	border-color: #3d6b86;
+	background: #a9cfe0;
+}
+
+#plan-edit-rows .is-if {
+	border-color: #98462f;
+	background: #f0b59c;
+}
+
+#plan-edit-rows.is-placing button:not(.is-slot, .is-picked) {
+	min-height: 28px;
+}
+
+#plan-edit-rows .is-slot {
+	border: 2px dashed #7a5a1e;
+	background: rgb(255 250 226 / 80%);
+	color: #6b4a12;
+	text-align: center;
+}
+
+#plan-edit-rows .is-picked {
+	outline: 3px solid #b3261e;
+	outline-offset: -3px;
+}
+
+#plan-edit-rows .is-fresh {
+	outline: 3px solid #c8912c;
+	outline-offset: -3px;
+}
+
+#plan-edit-rows .is-note {
+	padding: 0.1em 0.4em;
+	color: #6b4a12;
+}
+
+#plan-edit button:focus-visible {
+	outline: 3px solid #fff3c4;
+	outline-offset: -2px;
+	box-shadow: 0 0 0 2px #2b1a0c;
+}
+
+#plan-edit-tools {
+	display: flex;
+	flex-direction: column;
+	align-self: end;
+	gap: 0.3em;
+}
+
+#plan-edit-tools > div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.3em;
+}
+
+#plan-edit-tools > div[hidden] {
+	display: none;
+}
+
+#plan-edit-tools button {
+	min-width: 44px;
+	min-height: max(2.9em, 44px);
+}
+
+#plan-edit-tools button[aria-pressed="true"] {
+	color: #fff3c4;
+	filter: brightness(1.45);
+}
+
+#plan-edit-amount {
+	min-width: 3.6em;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+#plan-edit-hint {
+	align-self: start;
+	margin: 0;
+	padding: 0.2em 0.6em;
+	border-radius: 3px;
+	background: rgb(10 15 36 / 78%);
 }
 
 /* The map has no window of its own: only the shape of the floor, drawn over the scene. */
@@ -1152,6 +1308,20 @@ body.in-dungeon #purse,
 body.in-dungeon #materials,
 body.in-dungeon #tools,
 body.in-dungeon #camera-panel {
+	display: none;
+}
+
+/* While a plan is being put right, the hero stays where they are. */
+body.is-editing #purse,
+body.is-editing #materials,
+body.is-editing #tools,
+body.is-editing #camera-panel,
+body.is-editing #stopped,
+body.is-editing #plan,
+body.is-editing #bottombar,
+body.is-editing #dpad,
+body.is-editing #touch-action,
+body.is-editing #touch-second {
 	display: none;
 }
 
