@@ -16,6 +16,7 @@ import {
 } from "three";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Effect, EffectPass } from "postprocessing";
+import { Actor } from "../../src/client/game/Actor.ts";
 import { createHouses } from "../../src/client/game/houses.ts";
 import { Farm } from "../../src/client/game/farm.ts";
 import { FarmView } from "../../src/client/game/farmView.ts";
@@ -31,10 +32,13 @@ import {
 	STEP_HEIGHT,
 	tileCenter,
 	WATER_DEPTH,
+	YARD,
 } from "../../src/client/game/map.ts";
 import { createPostProcessing, type PostProcessing } from "../../src/client/game/post.ts";
 import { createProps } from "../../src/client/game/props.ts";
+import { Stores } from "../../src/client/game/stores.ts";
 import { createTerrain } from "../../src/client/game/terrain.ts";
+import { VillageView } from "../../src/client/game/villageView.ts";
 import { VALLEY } from "../valley.ts";
 import { art } from "./dungeonView.ts";
 
@@ -223,6 +227,63 @@ describe("the props", () => {
 			props.update(0.016, 1, 0);
 			props.update(0.016, 2, 1);
 		}).not.toThrow();
+	});
+});
+
+/** 置き場の絵のうち、見えているものの番号。 */
+const heap = ({ object }: VillageView): number[] =>
+	object.children
+		.filter((child) => child instanceof Mesh && !(child instanceof InstancedMesh))
+		.flatMap((child, index) => (child.visible ? [index] : []));
+
+describe("the work of the village", () => {
+	it("shows the grass in the yard growing into a heap, the last picture only once it is full", () => {
+		const view = new VillageView(loadedArt);
+		const stores = new Stores([]);
+		const hands = { grass: 99 };
+		const shown: number[][] = [];
+		for (const more of [0, 1, 5, 5, 1]) {
+			stores.put(YARD.id, "grass", more, hands);
+			view.showStores(stores);
+			shown.push(heap(view));
+		}
+		expect(shown).toEqual([[0], [1], [2], [2], [3]]);
+	});
+
+	it("frames the land that is left to somebody, tile by tile", () => {
+		const view = new VillageView(loadedArt);
+		const marks = view.object.children.find((child) => child instanceof InstancedMesh);
+		if (!(marks instanceof InstancedMesh)) throw new Error("目印の枠がありません。");
+		expect(marks.count).toBe(0);
+		const tiles = [
+			{ tx: 48, tz: 25 },
+			{ tx: 49, tz: 26 },
+		];
+		view.markTiles(tiles);
+		expect(marks.count).toBe(2);
+		const matrix = new Matrix4();
+		marks.getMatrixAt(1, matrix);
+		const place = new Vector3().setFromMatrixPosition(matrix);
+		const { x, z } = tileCenter(49, 26);
+		expect([place.x, place.z]).toEqual([x, z]);
+		expect(place.y).toBeGreaterThan(heightAt(x, z));
+		view.markTiles([...tiles]);
+		view.markTiles([]);
+		expect(marks.count).toBe(0);
+	});
+
+	it("lets someone bow down over their work, and stand up straight afterwards", () => {
+		const actor = new Actor(loadedArt.characters.youngMan);
+		const picture = actor.object.children[0];
+		if (picture === undefined) throw new Error("人の絵がありません。");
+		let lowest = 1;
+		for (let step = 0; step < 20; step++) {
+			actor.labour(0.05);
+			lowest = Math.min(lowest, picture.scale.y);
+		}
+		expect(lowest).toBeLessThan(0.9);
+		actor.update(0.05, true);
+		expect(picture.scale.y).toBe(1);
 	});
 });
 

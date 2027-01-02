@@ -361,6 +361,69 @@ button {
 	color: #ff9d8f;
 }
 
+/* How many people have stopped work: on the left, under the place, where nothing else stands in town. */
+#stopped {
+	position: absolute;
+	top: calc(4.4em + var(--safe-top));
+	left: calc(0.8em + var(--safe-left));
+	min-height: max(2.9em, 44px);
+	color: #ffb9a8;
+}
+
+#stopped::before {
+	margin-right: 0.4em;
+	color: #ff6a55;
+	content: "!";
+}
+
+/*
+ * What someone has been taught, on the right, above the large button. Only to be read for now, so
+ * the rows are low. They get 44 px, large enough for a finger, once the cards can be moved (#72).
+ */
+#plan {
+	position: absolute;
+	top: calc(4.2em + var(--safe-top));
+	right: calc(0.8em + var(--safe-right));
+	width: 15em;
+}
+
+#plan header {
+	display: flex;
+	justify-content: space-between;
+	gap: 0.5em;
+	border-bottom: 2px solid #8a6234;
+}
+
+#plan-count {
+	font-variant-numeric: tabular-nums;
+}
+
+#plan-cards {
+	margin: 0.2em 0 0;
+	padding: 0;
+	counter-reset: card;
+	list-style: none;
+}
+
+#plan-cards li {
+	padding: 0.1em 0.3em;
+	border: 2px solid transparent;
+	counter-increment: card;
+	white-space: nowrap;
+}
+
+#plan-cards li::before {
+	display: inline-block;
+	width: 1.4em;
+	color: #8a6234;
+	content: counter(card);
+}
+
+#plan-cards li[aria-current] {
+	border-color: #c8912c;
+	background: rgb(255 244 204 / 75%);
+}
+
 /* The map has no window of its own: only the shape of the floor, drawn over the scene. */
 #minimap {
 	position: absolute;
@@ -480,6 +543,64 @@ button {
 	background: var(--red);
 	/* The label appears and jumps from monster to monster; a bar that slides would lag behind the number. */
 	transition: none;
+}
+
+/* Over heads and stores. Each is placed by the middle of its bottom edge. */
+#tags {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+}
+
+#tags div {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 0.25em;
+	padding: 0.1em 0.5em;
+	transform: translate(-50%, -100%);
+	border: 1px solid var(--bronze);
+	background: rgb(23 16 10 / 80%);
+	white-space: nowrap;
+	font-size: 0.9em;
+	font-variant-numeric: tabular-nums;
+}
+
+#tags img {
+	width: 1.3em;
+	height: 1.3em;
+	object-fit: contain;
+}
+
+#tags .is-speech img {
+	margin-left: 0.4em;
+}
+
+#tags .is-full b {
+	color: #ff9d8f;
+}
+
+/* What someone says: dark words on parchment, with a tip that points at them. */
+#tags .is-speech {
+	margin-top: -0.5em;
+	padding: 0.25em 0.6em;
+	border: 2px solid #4a3927;
+	background: #f1e2b8;
+	color: var(--parchment-ink);
+	text-shadow: none;
+}
+
+#tags .is-speech::after {
+	position: absolute;
+	bottom: -0.45em;
+	left: calc(50% - 0.4em);
+	width: 0.7em;
+	height: 0.7em;
+	border: solid #4a3927;
+	border-width: 0 2px 2px 0;
+	background: #f1e2b8;
+	transform: rotate(45deg);
+	content: "";
 }
 
 #floaters {
@@ -967,6 +1088,25 @@ button {
 #dialogue-text {
 	margin: 0;
 	line-height: 1.7;
+}
+
+/* What can be answered: side by side, and large enough for a finger. */
+#dialogue-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4em;
+	margin-top: 0.5em;
+}
+
+#dialogue-choices button {
+	min-height: max(2.9em, 44px);
+	opacity: 0.8;
+}
+
+#dialogue-choices .is-selected {
+	color: #fff3c4;
+	opacity: 1;
+	filter: brightness(1.35);
 }
 
 #dialogue-next {

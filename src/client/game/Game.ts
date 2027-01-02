@@ -2,14 +2,15 @@ import { Group, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebG
 import type { SaveData } from "../../shared/save.ts";
 import type { SaveClient } from "../save/SaveClient.ts";
 import { screenSize } from "../screen.ts";
-import type { Ui } from "../ui.ts";
+import type { Tag, Ui } from "../ui.ts";
 import { createRandom } from "./random.ts";
 import { facingTowards, Wanderer } from "./wander.ts";
 import { Actor } from "./Actor.ts";
 import type { Art } from "./art.ts";
 import { cameraOffset, DEFAULT_CAMERA, DUNGEON_CAMERA, type CameraSettings, type Orientation } from "./camera.ts";
 import { MINUTE_OF, timeOfDayAt } from "./clock.ts";
-import { CONVERSATIONS, TEXT } from "./content.ts";
+import type { Deed } from "./cards.ts";
+import { CONVERSATIONS, TEXT, WORK_TALK } from "./content.ts";
 import { AutoPlay, autoModeFor, type AutoStopReason } from "./dungeon/auto.ts";
 import { BIOMES, DUNGEON, DUNGEON_TEXT, MOBS, xpToNext, type ItemKind } from "./dungeon/content.ts";
 import { DungeonView } from "./dungeon/DungeonView.ts";
@@ -30,6 +31,7 @@ import {
 	NPCS,
 	PLAYER_START,
 	plantValley,
+	STORES,
 	SCENERY_MARGIN,
 	tileCenter,
 	STANDING_LOOKS,
@@ -39,11 +41,15 @@ import {
 import { newGame } from "./newGame.ts";
 import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
+import { landToShow, nearestTo, nextToLookAt, planToShow, REACH, signsOf } from "./signs.ts";
 import { createTerrain, type Terrain } from "./terrain.ts";
+import { TEACHABLE, Village } from "./village.ts";
+import { VillageView } from "./villageView.ts";
+import type { Worker } from "./worker.ts";
+import { talkAtStore, talkWithWorker } from "./workTalk.ts";
 
 const PLAYER_SPEED = 3.4;
 const PLAYER_RADIUS = 0.28;
-const INTERACT_DISTANCE = 1.5;
 const MAX_FRAME_SECONDS = 0.05;
 const CAMERA_FOLLOW_RATE = 6;
 const FOCUS_HEIGHT = 0.5;
@@ -69,10 +75,10 @@ interface Interactable extends Action {
 	z: number;
 }
 
-/** Someone in town: their picture, and (for those who stroll about) where they are going. */
+/** Someone in town: their picture, and where they are going, unless they always stand still. */
 interface Townsperson {
 	actor: Actor;
-	wanderer: Wanderer | null;
+	walker: Wanderer | Worker | null;
 }
 
 export class Game {
@@ -90,6 +96,12 @@ export class Game {
 	private readonly town = new Group();
 	private readonly farm: Farm;
 	private readonly farmView: FarmView;
+	private readonly village: Village;
+	private readonly villageView: VillageView;
+	/** Whom the camera shows in place of the hero, until the player does something. */
+	private lookedAt: Worker | null = null;
+	/** With whom the hero talks, or last talked, if it is someone who can be taught. */
+	private spokenTo: Worker | null = null;
 	private readonly dungeon: DungeonView;
 	/** The expedition in progress, or null while in town. */
 	private run: Run | null = null;
@@ -106,6 +118,8 @@ export class Game {
 	private readonly record: { bestFloor: number; clears: number };
 	private gold: number;
 
+	/** Used over and over to find out where something is on the screen. */
+	private readonly point = new Vector3();
 	private readonly cameraTarget = new Vector3();
 	private readonly cameraGoal = new Vector3();
 	/** Camera position relative to the point it looks at. The camera sits to the south and never turns. */
@@ -159,7 +173,9 @@ export class Game {
 		this.props = createProps(art, valley);
 		this.dayNight = new DayNight(this.scene, touchDevice ? 2048 : 4096);
 		this.farmView = new FarmView(art, valley);
-		this.town.add(this.terrain.object, this.farmView.object, this.props.object);
+		this.village = new Village(this.origin.village, this.farm);
+		this.villageView = new VillageView(art);
+		this.town.add(this.terrain.object, this.farmView.object, this.props.object, this.villageView.object);
 		this.dungeon = new DungeonView(art);
 		this.dungeon.object.visible = false;
 		this.scene.add(this.town, this.dungeon.object);
@@ -171,6 +187,7 @@ export class Game {
 		this.returnToSpot();
 		this.scene.add(this.player.object);
 		this.addNpcs();
+		this.addStores();
 		this.addCampfire();
 		const entrance = tileCenter(DUNGEON_ENTRANCE.tx, DUNGEON_ENTRANCE.tz);
 		this.interactables.push({
@@ -194,8 +211,14 @@ export class Game {
 		this.snapCamera();
 
 		ui.timeButton.addEventListener("click", () => {
-			this.minute = MINUTE_OF[this.dayNight.timeOfDay === "day" ? "night" : "day"];
+			const dawns = this.dayNight.timeOfDay === "night";
+			this.minute = MINUTE_OF[dawns ? "day" : "night"];
 			this.showTime();
+			// Until the days go by on their own (#27), this is how a new morning comes.
+			if (dawns) this.village.dawn();
+		});
+		ui.stoppedButton.addEventListener("click", () => {
+			this.lookedAt = nextToLookAt(this.village.stopped, this.lookedAt);
 		});
 		this.showTime(true);
 		ui.setControls({ main: null, second: null });
@@ -246,7 +269,9 @@ export class Game {
 			const home = tileCenter(npc.tx, npc.tz);
 			actor.setPosition(home.x, home.z, groundHeight(npc.tx, npc.tz));
 			this.town.add(actor.object);
-			this.npcs.push({ actor, wanderer: walks ? new Wanderer(home, npc.wander, random, this.farm.blocked) : null });
+			const wanderer = walks ? new Wanderer(home, npc.wander, random, this.farm.blocked) : null;
+			const worker = wanderer !== null && TEACHABLE.includes(npc.id) ? this.village.addWorker(npc.id, wanderer) : null;
+			this.npcs.push({ actor, walker: worker ?? wanderer });
 			// Whoever strolls about is spoken to where they are now, not where they started.
 			const position = actor.object.position;
 			this.interactables.push({
@@ -260,7 +285,26 @@ export class Game {
 				activate: () => {
 					const player = this.player.object.position;
 					actor.facing = facingTowards(player.x - position.x, player.z - position.z);
-					this.ui.startDialogue(conversation);
+					this.spokenTo = worker;
+					this.ui.startDialogue(worker === null ? conversation : talkWithWorker(this.village, worker));
+				},
+			});
+		}
+	}
+
+	private addStores() {
+		const { stores } = this.village;
+		for (const store of STORES) {
+			this.interactables.push({
+				...tileCenter(store.tx, store.tz),
+				label: TEXT.openStore,
+				activate: () => {
+					const talk = talkAtStore(store, stores, this.items, (deed) => {
+						this.ui.setMaterials(this.items);
+						this.show(deed);
+					});
+					this.spokenTo = null;
+					this.ui.startDialogue(talk);
 				},
 			});
 		}
@@ -287,6 +331,7 @@ export class Game {
 			gold: this.gold,
 			items: { ...this.items },
 			land: { ...this.origin.land, ground: this.farm.draw() },
+			village: { ...this.origin.village, ...this.village.draw() },
 			dungeons: { ...this.origin.dungeons, [DUNGEON.id]: { ...this.record } },
 		};
 	}
@@ -360,7 +405,8 @@ export class Game {
 			this.ui.setControls({ main: label === null ? null : { label, key: "Space" }, second: null });
 		};
 		if (this.ui.dialogueOpen) {
-			control(TEXT.next);
+			if (pressed !== null) this.ui.moveChoice(Math.sign(pressed.x === 0 ? pressed.z : pressed.x));
+			control(this.ui.choosing ? TEXT.choose : TEXT.next);
 			if (action) this.ui.advanceDialogue();
 			this.player.update(deltaSec, false);
 			this.farmView.mark(null);
@@ -368,9 +414,12 @@ export class Game {
 			this.movePlayer(deltaSec);
 			const todo = this.findAction();
 			control(todo?.label ?? null);
-			if (action) todo?.activate();
+			// While the camera is with someone else, the hero cannot be seen: the first press only brings it back.
+			if (action && this.lookedAt !== null) this.lookedAt = null;
+			else if (action) todo?.activate();
 		}
 		this.updateNpcs(deltaSec, !this.ui.dialogueOpen);
+		this.showVillage();
 
 		this.ui.setPlayerSpot(this.player.object.position.x, this.player.object.position.z);
 		this.ui.update(deltaSec);
@@ -384,16 +433,52 @@ export class Game {
 	/** Lets the townspeople stroll (unless everyone is standing still for a talk) and animates them. */
 	private updateNpcs(deltaSec: number, strolling: boolean) {
 		const player = this.player.object.position;
-		for (const { actor, wanderer } of this.npcs) {
-			if (wanderer === null || !strolling) {
+		for (const { actor, walker } of this.npcs) {
+			if (walker === null || !strolling) {
 				actor.update(deltaSec, false);
 				continue;
 			}
-			wanderer.update(deltaSec, player);
-			actor.setPosition(wanderer.x, wanderer.z, heightAt(wanderer.x, wanderer.z));
-			actor.facing = wanderer.facing;
-			actor.update(deltaSec, wanderer.moving);
+			walker.update(deltaSec, player);
+			actor.setPosition(walker.x, walker.z, heightAt(walker.x, walker.z));
+			actor.facing = walker.facing;
+			if (walker instanceof Wanderer || !walker.labouring) actor.update(deltaSec, walker.moving);
+			else actor.labour(deltaSec);
+			if (walker instanceof Wanderer || walker.justCut === null) continue;
+			this.farmView.showTile(this.farm, walker.justCut);
 		}
+	}
+
+	/** Shows how the work of the village is getting on: what people say and carry, and how full the stores are. */
+	private showVillage() {
+		// The hero may have gone down into the dungeon just now: there, nothing of this is to be seen.
+		if (this.run !== null) return;
+		const { village, ui } = this;
+		const { stores, stopped } = village;
+		this.villageView.showStores(stores);
+		const tags: Tag[] = [];
+		for (const { x, y, z, ...sign } of signsOf(village)) {
+			const spot = this.onScreen(x, y, z);
+			if (spot !== null) tags.push({ ...sign, ...spot });
+		}
+		ui.setTags(tags);
+		ui.setStopped(stopped.length);
+		ui.setPlan(planToShow(village, ui.dialogueOpen ? this.spokenTo : null));
+		this.villageView.markTiles(landToShow(village, this.farm));
+	}
+
+	/** Where a point of the world is on the screen, in CSS pixels, or null when it lies outside. */
+	private onScreen(x: number, y: number, z: number): { x: number; y: number } | null {
+		const { point } = this;
+		point.set(x, y, z).project(this.camera);
+		if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return null;
+		const { width, height } = screenSize();
+		return { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height };
+	}
+
+	/** Lets whoever is watching see what the hero has just done. */
+	private show(deed: Deed) {
+		const seen = this.village.show(deed);
+		if (seen === "tooMuch") this.ui.toast(WORK_TALK.tooMuch);
 	}
 
 	/** Puts the hero on the ground of the town at a point: the village is built on terraces. */
@@ -409,15 +494,19 @@ export class Game {
 			const distance = PLAYER_SPEED * deltaSec;
 			const [dx, dz] = [move.x * distance, move.z * distance];
 			const next = moveWithCollision(position.x, position.z, dx, dz, PLAYER_RADIUS, this.farm.blocked);
-			const blocked = this.npcs.some(({ actor }) => bumpsIntoResident(position, next, actor.object.position));
+			const blocked = this.npcs.some(
+				({ actor, walker }) => walker?.letsPass !== true && bumpsIntoResident(position, next, actor.object.position),
+			);
 			if (!blocked) this.standInTown(next.x, next.z);
 			this.player.facing = facingTowards(move.x, move.z);
+			this.lookedAt = null;
 		}
 		this.player.update(deltaSec, moving);
 	}
 
 	/** Goes down into the dungeon: a new expedition starts on the first floor. */
 	private enterDungeon() {
+		this.lookedAt = null;
 		const { x, z } = this.player.object.position;
 		this.townSpot.x = x;
 		this.townSpot.z = z;
@@ -665,6 +754,8 @@ export class Game {
 		this.farmView.showTile(this.farm, spot);
 		this.items[material] = (this.items[material] ?? 0) + 1;
 		this.ui.setMaterials(this.items);
+		if (spot.job === "cut") this.show({ do: "reap", item: "grass", at: spot });
+		else if (this.village.watcher !== null) this.ui.toast(WORK_TALK.tooHard);
 		const { x, z } = tileCenter(spot.tx, spot.tz);
 		const point = new Vector3(x, groundHeight(spot.tx, spot.tz) + 0.8, z).project(this.camera);
 		const { width, height } = screenSize();
@@ -672,17 +763,9 @@ export class Game {
 	}
 
 	private findInteractable(): Interactable | null {
-		const { x, z } = this.player.object.position;
-		let nearest: Interactable | null = null;
-		let nearestDistance = INTERACT_DISTANCE;
-		for (const candidate of this.interactables) {
-			const distance = Math.hypot(candidate.x - x, candidate.z - z);
-			if (distance < nearestDistance) {
-				nearest = candidate;
-				nearestDistance = distance;
-			}
-		}
-		return nearest;
+		const { facing, object } = this.player;
+		const { x, z } = object.position;
+		return nearestTo(this.interactables, { x, z, facing }, REACH);
 	}
 
 	/** Jumps the camera straight to the player, with no easing (used at start-up and after loading). */
@@ -691,7 +774,9 @@ export class Game {
 	}
 
 	private updateCamera(deltaSec: number) {
-		const player = this.player.object.position;
+		const { lookedAt } = this;
+		const hero = this.player.object.position;
+		const player = lookedAt === null ? hero : { x: lookedAt.x, y: heightAt(lookedAt.x, lookedAt.z), z: lookedAt.z };
 		// The camera rises and sinks with the hero as they climb the terraces.
 		this.cameraGoal.set(
 			MathUtils.clamp(player.x, -this.cameraMaxX, this.cameraMaxX),

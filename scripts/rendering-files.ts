@@ -15,6 +15,7 @@ export const RENDERING_FILES = [
 	"src/client/game/spriteMesh.ts",
 	"src/client/game/terrain.ts",
 	"src/client/game/texture.ts",
+	"src/client/game/villageView.ts",
 	"src/client/main.ts",
 	"src/client/screen.ts",
 	"src/client/ui.ts",

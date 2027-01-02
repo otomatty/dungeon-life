@@ -30,6 +30,7 @@ import {
 	SCENERY_MARGIN,
 	sceneryAt,
 	STEP_HEIGHT,
+	STORES,
 	tileCenter,
 	type Ground,
 	type Tile,
@@ -78,6 +79,7 @@ function expectEverythingInReach(tiles: Valley) {
 	const beside = ({ tx, tz }: TilePos) => SIDES.some(([dx, dz]) => reached[tz + dz]?.[tx + dx] === true);
 	for (const npc of NPCS) expect(beside(npc), npc.id).toBe(true);
 	expect(beside(CAMPFIRE), "campfire").toBe(true);
+	for (const store of STORES) expect(beside(store), store.id).toBe(true);
 	// The low camera shows the way in from the south, and the end-to-end tests come from the west.
 	expect(reached[DUNGEON_ENTRANCE.tz + 1]?.[DUNGEON_ENTRANCE.tx], "dungeon").toBe(true);
 	expect(reached[DUNGEON_ENTRANCE.tz]?.[DUNGEON_ENTRANCE.tx - 1], "dungeon").toBe(true);
@@ -175,7 +177,7 @@ describe("the land", () => {
 
 describe("what stands in the valley", () => {
 	it("is on open ground, with a tile of its own", () => {
-		const still = [...LAMPS, ...PROPS, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
+		const still = [...LAMPS, ...PROPS, ...STORES, ...NPCS, CAMPFIRE, DUNGEON_ENTRANCE];
 		for (const { tx, tz } of still) {
 			const tile = VALLEY[tz]?.[tx];
 			expect(["grass", "path", "stone", "planks"], `tile ${tx},${tz}`).toContain(tile?.ground);

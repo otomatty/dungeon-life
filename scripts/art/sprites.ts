@@ -220,6 +220,58 @@ export function bramble(seed: number): Img {
 	return img;
 }
 
+/** Grass that was cut a while ago: greener than the dry weeds where it was green. */
+const HAY = ramp("#4f4a22", "#736a2f", "#958a3e", "#b5a852", "#cfc36c", "#e2d88c");
+
+/**
+ * The makeshift yard for cut grass: a heap in front of a hurdle woven from twigs (1.4 x 1.2 units).
+ * `fill`: how high the grass is heaped up, from 0 (a few stalks on the ground) to 1.
+ */
+export function yard(seed: number, fill: number): Img {
+	const img = new Img(46, 38);
+	const rand = random(seed);
+	// The hurdle: twigs woven in and out between upright stakes.
+	const stakes = [3, 13, 23, 33, 42];
+	for (let y = 9; y < 32; y++) {
+		for (let x = 2; x < 44; x++) {
+			const row = Math.floor((y - 9) / 2);
+			const section = Math.floor((x - 3) / 10);
+			const inFront = (row + section) % 2 === 0;
+			const light = (inFront ? 0.72 : 0.42) - (y % 2) * 0.22 - hash(Math.floor(x / 4), row, seed) * 0.2;
+			img.set(x, y, shade(BARK, light, x, y, 0.5));
+		}
+	}
+	for (const [index, x] of stakes.entries()) {
+		const top = 5 + (index % 2) * 2;
+		for (let y = top; y < 34; y++) {
+			img.set(x, y, at(BARK, 4));
+			img.set(x + 1, y, at(BARK, 2));
+		}
+	}
+	img.outline(OUTLINE);
+	// The heap: stalks lying every which way over a rounded hill, lit from the upper left.
+	const height = 3 + fill * 30;
+	const half = 12 + fill * 10;
+	const top = (x: number) => 37 - height * Math.sqrt(Math.max(0, 1 - ((x - 23) / half) ** 2));
+	if (fill > 0) {
+		img.each((x, y) => {
+			if (Math.abs(x - 23) >= half || y < top(x) || y > 37) return null;
+			const up = (y - top(x)) / height;
+			const light = 0.72 - up * 0.45 - ((x - 23) / half) * 0.22 + (noise(x * 2, y, 64, seed) - 0.5) * 0.5;
+			return shade(HAY, light, x, y, 0.8);
+		});
+	}
+	for (let stalk = 0; stalk < 14 + fill * 60; stalk++) {
+		const x = 23 + (rand() * 2 - 1) * (half - 2);
+		const y = top(x) + rand() * (37 - top(x));
+		const length = 3 + rand() * 5;
+		const slope = (rand() - 0.5) * 1.1;
+		const tone = 2 + Math.floor(rand() * 4);
+		for (let k = 0; k < length; k++) img.set(x + k - length / 2, y + slope * k, at(HAY, tone));
+	}
+	return img;
+}
+
 /** The stump of a tree that was felled years ago. */
 export function stump(seed: number): Img {
 	const img = new Img(28, 22);

@@ -10,6 +10,9 @@ const SHEET_ROWS = 4;
 const FACING_COLUMN: Record<Facing, number> = { down: 0, up: 1, left: 2, right: 3 };
 const WALK_FRAMES_PER_SECOND = 8;
 const IDLE_FRAMES_PER_SECOND = 3;
+/** How far someone at work bows down, as a share of their height, and how fast. */
+const LABOUR_BOW = 0.16;
+const LABOUR_SPEED = 6;
 
 /** A character drawn as an animated pixel-art sprite standing in the 3D world. */
 export class Actor {
@@ -61,6 +64,14 @@ export class Actor {
 		this.showFrame(0);
 		// A slow "breathing" squash keeps idle characters from looking frozen.
 		this.mesh.scale.y = 1 + Math.sin(this.idleTime * 2.2) * 0.015;
+	}
+
+	/** Works with their hands: bows down and comes up again, over and over. */
+	labour(deltaSec: number) {
+		this.walkTime = 0;
+		this.idleTime += deltaSec;
+		this.showFrame(0);
+		this.mesh.scale.y = 1 - LABOUR_BOW * Math.abs(Math.sin(this.idleTime * LABOUR_SPEED));
 	}
 
 	private showFrame(row: number) {

@@ -5,7 +5,8 @@
 
 このゲームは方向を作り直した。コードは以前の試作(町とダンジョン)から作り替えている途中。
 全体の入口は issue [#3](https://github.com/otomatty/dungeon-life/issues/3)、世界観の設定は [docs/lore.md](docs/lore.md)([#62](https://github.com/otomatty/dungeon-life/issues/62))、土地と村の設計は [docs/world.md](docs/world.md)([#24](https://github.com/otomatty/dungeon-life/issues/24))、
-セーブに入れる物とその形は [docs/save.md](docs/save.md)([#25](https://github.com/otomatty/dungeon-life/issues/25))にある。
+セーブに入れる物とその形は [docs/save.md](docs/save.md)([#25](https://github.com/otomatty/dungeon-life/issues/25))、
+住民に教える段取りの設計は [docs/plan.md](docs/plan.md)([#72](https://github.com/otomatty/dungeon-life/issues/72))にある。
 
 ## 使う道具
 
@@ -52,6 +53,7 @@ bun run test
 - 迷宮に入るテストは、`?seed=` と `?floor=` で種と階を固定する。運に左右される筋書きは、種と階を選んで毎回同じにする。
 - コンソールに `console.error` や `pageerror` が出たら、fixture がテストを失敗にする。
   無害と分かったものだけ、理由を書いて `KNOWN_HARMLESS` に足す。まとめて握りつぶさない。
+- 目当ての所まで歩くときは `game.ts` の `walkUntil` と `walkUntilPrompt` を使う。`expect` の既定では確かめる間隔が 1 秒まで空き、通り過ぎることがある。
 - 長い距離は歩かない。`openGame` の `save` で主人公を入口や住人の前に置く。`src/` に出しているのは、主人公の位置を
   読むための `body` の `data-player-x` / `data-player-z` だけで、テスト専用の裏口は作らない。
 - 失敗したときは `test-results/` に画面の画像が残る。CI は失敗したときだけ `test-results/` と `playwright-report/` を成果物にする。
@@ -62,7 +64,7 @@ bun run test
 - コマ数で待つ道具(`pressUntil` など)は、時間切れを「毎秒 1 コマでも足りる長さ」にする(CI の町は毎秒 1 コマ前後)。
 - 動きの記録(trace)は CI のやり直しのときだけ取る。すべてのテストで取ると時間が約 2 倍になる(手元で 2.7 分 → 5.4 分)ので既定にしない。
   手元で失敗を調べるときは `bun run e2e -- --trace on` を付ける。
-- 「住民に段取りを教える → 働く → 売る → 建てる」は #72 のコードができたら足す。
+- 住民に仕事を見せて任せる筋書きは `e2e/work.spec.ts`。「売る → 建てる」は #34 と #30 のコードができたら足す。
 
 不具合を直すときは、先に再現するテストを書き、失敗することを確かめてから直す。
 多数の種を回すテストは `test/seeds.ts` の `forEachSeed` を使う。
@@ -101,6 +103,11 @@ CI は `bun run test:coverage` を使う。
 - **村のルールも描画に依存させない。** 段取り・畑・建設・売り買いの計算は three.js や DOM を import しない(テストが Workers ランタイムで動くため)。
   同じ手順と同じ種で同じ結果になるようにし、乱数は `random.ts` の `createRandom` を使う。
 - **村は、住民が止まっても壊れない。** 段取りの途中で材料が尽きたり置き場がいっぱいになったりしたら、住民は止まって理由を持つ。例外で落とさない。
+- **住民の仕事は `village.ts` から入る(#72)。** `Village` が置き場(`stores.ts`)と働ける住民(`worker.ts`)を持つ。教えられるのは `TEACHABLE` の人だけ。
+  住民の `update` は 1 回につき多くて 1 マス刈り、刈ったマスを `justCut` に入れる。`Game.ts` がそのマスを描き直す。
+  画面に何を出すかは `signs.ts` が決め、`Game.ts` と `ui.ts` は置く場所だけを決める。働いている人と見ている人は、主人公の道をふさがない(`letsPass`)。
+- **まだできない札の段取りは、読まずに残す。** `cards.ts` の `cardsOf` が `null` を返した段取りは住民に渡さず、セーブの中身をそのまま書き戻す。
+  できる札を足したら、`cardsOf` と `worker.ts` の両方に足す。
 - **正式な絵は素材キットのもの。** `src/client/assets/kit/` は `bun run import-kit` が作る。直接描き直さない。
   キットにない絵だけ `scripts/art/` の仮の絵を使い(`bun run art`)、キットに絵が届いたら置き換える。
   外から持ってきた画像は置かない。
