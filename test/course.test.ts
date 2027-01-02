@@ -159,11 +159,71 @@ describe("a place in a plan that comes from a save", () => {
 		expect(through.ended).toBe(true);
 	});
 
-	it("lets someone who has not begun with an if go back to it", () => {
-		const course = new Course(cards, { marks: [mark(1), mark(1), mark(0)], done: 0 });
-		expect(course.card).toEqual(job("c"));
-		expect(course.reconsider(never)).toBe(true);
-		expect(seek(course)).toBe("d");
+	it("is the question itself while they have got nothing done inside of an if", () => {
+		const course = new Course([job("a"), ifSo(10, [job("b"), job("c")], [job("d")])]);
+		walk(course, 1);
+		expect(walk(course, 1, false, withStock(10)), "b is passed over").toEqual(["b"]);
+		expect(seek(course, withStock(10))).toBe("c");
+		expect(course.draw()).toEqual({ marks: [mark(1)], done: 0 });
+		course.credit(1);
+		expect(course.draw()).toEqual({ marks: [mark(1), mark(1)], done: 1 });
+		course.pass();
+		expect(course.draw()).toEqual({ marks: [mark(1), mark(2)], done: 0 });
+	});
+
+	it("is the first card of the round in which they have got nothing done yet", () => {
+		const plan = [repeat(5, job("a"), job("b"))];
+		const course = new Course(plan);
+		walk(course, 2);
+		walk(course, 1, false);
+		expect(seek(course)).toBe("b");
+		expect(course.draw()).toEqual({ marks: [mark(0), mark(0, 1)], done: 0 });
+		// 読み直しても、空振りの 1 周で抜ける。
+		const again = new Course(plan, course.draw());
+		expect(walk(again, 2, false)).toEqual(["a", "b"]);
+		expect(seek(again)).toBe("ended");
+		expect(again.fruitful, "the round before got them something").toBe(true);
+	});
+
+	it("still lies inside of an if in which they went around for ever and got something done", () => {
+		const plan = [ifSo(10, [repeat(null, job("a"))])];
+		const course = new Course(plan);
+		walk(course, 1, true, withStock(10));
+		expect(seek(course, withStock(10))).toBe("a");
+		for (const now of [course, new Course(plan, course.draw())]) {
+			expect(now.draw()).toEqual({ marks: [mark(0), mark(0), mark(0, 1)], done: 0 });
+			expect(now.reconsider(never)).toBe(false);
+			expect(seek(now)).toBe("a");
+		}
+	});
+
+	it("leads on to the same work, whatever they passed over on the way", () => {
+		const inner = ifSo(10, [job("no"), job("b"), repeat(2, job("no"), job("c"))], [job("no"), job("d")]);
+		const plans = [
+			[job("no"), repeat(3, job("no"), inner, job("no")), job("e")],
+			[repeat(2, repeat(3, job("no"), job("a")), ifSo(20, [job("b")], [repeat(9, job("no"))])), inner],
+			[repeat(null, inner, ifSo(20, [job("no")]), job("no"), repeat(4, job("no")))],
+			[ifSo(20, [], [repeat(null, job("no"), ifSo(10, [job("no")]))])],
+		];
+		for (const plan of plans) {
+			for (const isSo of [never, withStock(10), withStock(20)]) {
+				const [through, broken] = [false, true].map((leaves) => {
+					let course = new Course(plan);
+					return Array.from({ length: 25 }, () => {
+						let at = seek(course, isSo);
+						for (; at === "no"; at = seek(course, isSo)) course.pass();
+						if (leaves) course = new Course(plan, course.draw());
+						if (at === "ended" || at === "idle") return `${at} ${course.fruitful}`;
+						while (seek(course, isSo) === "no") course.pass();
+						course.credit(1);
+						if (leaves) course = new Course(plan, course.draw());
+						course.pass();
+						return at;
+					});
+				});
+				expect(broken).toEqual(through);
+			}
+		}
 	});
 
 	it.each([

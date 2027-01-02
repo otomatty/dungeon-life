@@ -23,6 +23,10 @@ function levelOf(cards: readonly Card[], times: number | null = 1): Level {
 	return { cards, times, when: null, step: 0, round: 0, otherwise: false, fruitful: false };
 }
 
+function markOf({ step, round, otherwise }: Level): Mark {
+	return { step, round, otherwise };
+}
+
 /** The list inside of a card that a mark of a save lies in, or null when there is none of the kind. */
 function levelInside(card: Card | undefined, otherwise: boolean): Level | null {
 	if (card?.do === "repeat") return otherwise ? null : levelOf(card.steps, card.times);
@@ -111,9 +115,17 @@ export class Course {
 		return true;
 	}
 
-	/** For the save. */
+	/**
+	 * For the save, which has no room for what they passed over without getting anything done. So where
+	 * they have got nothing done yet, it says where they began with that: at the first card of the
+	 * round, or at the question of an `if`. Whoever goes on from there passes over the same cards.
+	 */
 	draw(): Pick<Task, "marks" | "done"> {
-		const marks = [this.plan, ...this.inner].map(({ step, round, otherwise }) => ({ step, round, otherwise }));
+		const levels = [this.plan, ...this.inner];
+		const barren = levels.findIndex(({ fruitful }) => !fruitful);
+		const marks = (barren === -1 ? levels : levels.slice(0, barren)).map((level) => markOf(level));
+		const begun = levels[barren];
+		if (begun !== undefined && begun.when === null) marks.push({ ...markOf(begun), step: 0 });
 		return { marks, done: this.done };
 	}
 
@@ -124,7 +136,7 @@ export class Course {
 	/** At the end of a list inside of a card: goes around once more, or on to what follows the card. False when they went around for ever for nothing. */
 	private finish(level: Level): boolean {
 		const { times, fruitful } = level;
-		if (times !== null) level.round++;
+		if (fruitful) level.round++;
 		// What got them nothing will not get them anything the next time either.
 		if (times === null || (fruitful && level.round < times)) {
 			level.step = 0;
@@ -148,9 +160,10 @@ export class Course {
 		const levels = [this.plan, ...this.inner];
 		if (levels.some(({ step, cards }) => step > cards.length)) return false;
 		this.done = done;
-		// The save does not say what they got done, but whoever is past the first card most likely did something.
+		// `draw` leaves out what got them nothing. So they did something in every list in which they are past the first card.
 		for (const [index, level] of levels.entries()) {
-			level.fruitful = done > 0 || levels.slice(index).some(({ step, round }) => step > 0 || round > 0);
+			const further = levels.slice(index + 1).some(({ step, round }) => step > 0 || round > 0);
+			level.fruitful = done > 0 || level.step > 0 || further;
 		}
 		return true;
 	}

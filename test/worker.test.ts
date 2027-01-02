@@ -347,6 +347,20 @@ describe("someone who does the same over and over", () => {
 		expect(stocks(scene)).toEqual([2, 0]);
 	});
 
+	it("does not wait for it after a reload either, when all they did was to pass over a card", () => {
+		const when: Question = { is: "atLeast", building: YARD.id, item: "grass", count: 10 };
+		const steps: Step[] = [REAP, { ...TAKE_FIVE, count: 10 }, TO_COMPOST];
+		const scene = startVillage({ ...withPlan([{ do: "if", when, steps, otherwise: [] }]), ...yard(10) });
+		clearField(scene.farm);
+		pass(scene, 0.1);
+		expect(scene.worker.current?.do, "there is nothing to reap").toBe("take");
+		scene.village.stores.take(YARD.id, "grass", 8, {});
+		for (const now of [reload(scene), scene]) {
+			pass(now, 20, () => now.worker.condition !== "working");
+			expect(now.worker.condition).toBe("idle");
+		}
+	});
+
 	it("shares the work with others who have the same plan, and nobody is left waiting", () => {
 		const { plans } = withPlan([ROUND]);
 		const others = ["youngWoman", "fisher"];
