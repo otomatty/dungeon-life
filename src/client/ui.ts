@@ -446,8 +446,9 @@ export class Ui {
 		this.planTitle.textContent = plan.title;
 		this.planNote.textContent = plan.note;
 		this.planCards.replaceChildren(
-			...plan.cards.map((card, index) => {
-				const row = create("li", card);
+			...plan.rows.map(({ text, depth }, index) => {
+				const row = create("li", text);
+				row.style.setProperty("--depth", `${depth}`);
 				if (index === plan.current) row.setAttribute("aria-current", "step");
 				return row;
 			}),

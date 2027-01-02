@@ -11,6 +11,8 @@ import type { Stores } from "./stores.ts";
 const MARK_GAP = 0.03;
 /** Six cards, each for a square of five tiles by five. */
 const MOST_MARKS = 150;
+/** A store that always has room looks full from this many pieces on. */
+const HEAPED_UP = 40;
 
 export class VillageView {
 	readonly object = new Group();
@@ -58,7 +60,8 @@ export class VillageView {
 		for (const [id, pictures] of this.heaps) {
 			const { total, room } = stores.fill(id);
 			// Even a single piece can be seen, and the last picture is for a store that is full.
-			const fill = total === 0 ? 0 : 1 + Math.floor((total / room) * (pictures.length - 2));
+			const share = Math.min(1, total / (Number.isFinite(room) ? room : HEAPED_UP));
+			const fill = total === 0 ? 0 : 1 + Math.floor(share * (pictures.length - 2));
 			for (const [index, picture] of pictures.entries()) picture.visible = index === fill;
 		}
 	}

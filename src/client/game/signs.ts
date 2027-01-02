@@ -1,5 +1,6 @@
 import type { Facing } from "../../shared/save.ts";
-import { complaint, CONVERSATIONS, describeCard, TEXT } from "./content.ts";
+import type { Card } from "./cards.ts";
+import { complaint, CONVERSATIONS, describeCard, OTHERWISE, TEXT } from "./content.ts";
 import type { Farm } from "./farm.ts";
 import { heightAt, STORES, tileCenter, type TilePos } from "./map.ts";
 import { countOf } from "./stores.ts";
@@ -34,13 +35,19 @@ export interface Sign {
 	z: number;
 }
 
+/** One line of a plan. `depth`: inside of how many other cards it stands. */
+export interface PlanRow {
+	text: string;
+	depth: number;
+}
+
 /** What someone has in mind: the cards of their plan, from the top. */
 export interface PlanPanel {
 	title: string;
 	/** A few words beside the title, such as how many cards there is still room for. */
 	note: string;
-	cards: readonly string[];
-	/** Which card they are at, or null. */
+	rows: readonly PlanRow[];
+	/** Which row they are at, or null. */
 	current: number | null;
 }
 
@@ -49,7 +56,7 @@ export function signsOf({ stores, workers }: Village): Sign[] {
 	const signs = STORES.map(({ id, tx, tz }): Sign => {
 		const { total, room } = stores.fill(id);
 		const { x, z } = tileCenter(tx, tz);
-		const goods = { icon: "grass", count: `${total} / ${room}` } as const;
+		const goods = { icon: "grass", count: Number.isFinite(room) ? `${total} / ${room}` : `${total}` } as const;
 		return { id, words: "", goods, full: total >= room, x, y: heightAt(x, z) + STORE_HEIGHT, z };
 	});
 	for (const { id, x, z, items, stop, condition } of workers) {
@@ -73,16 +80,29 @@ export function signsOf({ stores, workers }: Village): Sign[] {
 	return signs;
 }
 
+/** The lines of a plan, with the card each of them stands for. */
+function rowsOf(cards: readonly Card[], depth = 0): (PlanRow & { card: Card | null })[] {
+	return cards.flatMap((card) => {
+		const row = { card, text: describeCard(card), depth };
+		if (card.do !== "repeat" && card.do !== "if") return [row];
+		const inside = [row, ...rowsOf(card.steps, depth + 1)];
+		if (card.do === "repeat" || card.otherwise.length === 0) return inside;
+		return [...inside, { card: null, text: OTHERWISE, depth }, ...rowsOf(card.otherwise, depth + 1)];
+	});
+}
+
 /** The cards to show: those of whoever is watching, or else of the one the hero talks with, if they have been taught any. */
 export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanPanel | null {
 	const worker = watcher ?? spokenTo;
 	if (worker === null || (worker !== watcher && worker.cards.length === 0)) return null;
 	const name = CONVERSATIONS[worker.id]?.speaker ?? "";
+	const rows = rowsOf(worker.cards);
+	const current = worker.current === null ? -1 : rows.findIndex(({ card }) => card === worker.current);
 	return {
 		title: worker === watcher ? TEXT.watchingPlan(name) : TEXT.plan(name),
 		note: worker.limit === null ? "" : `${worker.cards.length} / ${worker.limit}`,
-		cards: worker.cards.map((card) => describeCard(card)),
-		current: worker.current,
+		rows: rows.map(({ text, depth }) => ({ text, depth })),
+		current: current === -1 ? null : current,
 	};
 }
 

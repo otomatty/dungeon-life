@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { CARRY } from "../src/client/game/cards.ts";
 import { Farm } from "../src/client/game/farm.ts";
-import { plantValley, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
+import { COMPOST, plantValley, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
 import { createRandom, pick, randomInt } from "../src/client/game/random.ts";
 import { parseSaveData, type SaveData } from "../src/shared/save.ts";
-import type { Step } from "../src/shared/plan.ts";
+import type { Question, Step } from "../src/shared/plan.ts";
 import { newGame } from "../src/client/game/newGame.ts";
+import { Wanderer } from "../src/client/game/wander.ts";
+import { ripeTiles } from "../src/client/game/worker.ts";
 import { REACH } from "../src/client/game/signs.ts";
 import { forEachSeed } from "./seeds.ts";
 import { VALLEY } from "./valley.ts";
@@ -43,9 +45,31 @@ function withPlan(steps: readonly Step[], more: Partial<SaveData["village"]["res
 const PUT: Step = { do: "put", item: "grass", count: null, at: { building: YARD.id } };
 const TAKE_FIVE: Step = { do: "take", item: "grass", count: 5, at: { building: YARD.id } };
 const REAP: Step = { do: "reap", item: "grass", count: null, at: { tx: 46, tz: 23, width: 5, depth: 5 } };
+const FULL: Question = { is: "full", building: YARD.id };
+const TO_COMPOST: Step = { ...PUT, at: { building: COMPOST.id } };
+/** 刈って置き場に置き、10 たまったら肥やしの山へ運ぶのを、ずっとくり返す。 */
+const ROUND: Step = {
+	do: "repeat",
+	times: null,
+	steps: [
+		REAP,
+		PUT,
+		{
+			do: "if",
+			when: { is: "atLeast", building: YARD.id, item: "grass", count: 10 },
+			steps: [{ ...TAKE_FIVE, count: 10 }, TO_COMPOST],
+			otherwise: [],
+		},
+	],
+};
 const yard = (grass: number) => ({
 	buildings: [{ id: YARD.id, kind: "yard", place: null, level: 1, work: 0, items: { grass } }],
 });
+
+/** 札の範囲(`REAP`)を、先にぜんぶ刈っておく。 */
+function clearField(farm: Farm) {
+	for (let tz = 23; tz < 28; tz++) for (let tx = 46; tx < 51; tx++) while (farm.work(tx, tz) !== null);
+}
 
 describe("someone who has been given a job", () => {
 	it("cuts as much as they can carry, heaps it up at the yard and is done for the day", () => {
@@ -83,7 +107,7 @@ describe("someone who has been given a job", () => {
 		expect({ x: worker.x, z: worker.z }).toEqual(spot);
 		village.dawn();
 		expect(worker.condition).toBe("working");
-		expect(worker.current).toBe(0);
+		expect(worker.current?.do).toBe("reap");
 	});
 
 	it("stops in front of a full yard with what is left in their hands, and goes on once there is room", () => {
@@ -118,18 +142,19 @@ describe("someone who has been given a job", () => {
 		pass(scene, 300, () => worker.stop !== null);
 		village.dawn();
 		expect(worker.condition).toBe("stopped");
-		expect(worker.current).toBe(1);
+		expect(worker.current?.do).toBe("put");
 	});
 
 	it("finds nothing to do once everything around is cut, and says so", () => {
 		const farm = new Farm(plantValley(5));
-		for (let tz = 23; tz < 28; tz++) for (let tx = 46; tx < 51; tx++) while (farm.work(tx, tz) !== null);
+		clearField(farm);
 		const scene = startVillage({}, farm);
 		entrustMowing(scene);
 		pass(scene, 5, () => scene.worker.condition !== "working");
 		expect(scene.worker.condition).toBe("idle");
 		expect(scene.worker.current).toBeNull();
-		expect(scene.village.stopped).toEqual([]);
+		// 手が空いている人も、画面の端の人数に入る。
+		expect(scene.village.stopped).toEqual([scene.worker]);
 	});
 
 	it("stops when there is no way to any of the work, and goes on once it is opened", () => {
@@ -157,7 +182,6 @@ describe("someone who has been given a job", () => {
 		pass(scene, 5, () => worker.condition === "idle");
 		expect(worker.condition).toBe("idle");
 		expect(worker.stop).toBeNull();
-		expect(village.stopped).toEqual([]);
 	});
 
 	it("brings home what they could cut, though some of it lay out of reach", () => {
@@ -212,7 +236,7 @@ describe("someone who has been given a job", () => {
 		);
 		const { farm, worker } = scene;
 		pass(scene, 20, () => worker.labouring);
-		expect(worker.current).toBe(1);
+		expect(worker.current?.do).toBe("reap");
 		farm.work(48, 25);
 		pass(scene, 20, () => worker.condition !== "working");
 		expect(worker.condition).toBe("idle");
@@ -242,6 +266,120 @@ describe("someone who has been given a job", () => {
 		const scene = startVillage(withPlan([PUT], { items: { grass: 2 }, x, z }), Object.assign(farm, ways));
 		pass(scene, 5, () => scene.worker.stop !== null);
 		expect(scene.worker.stop).toEqual({ why: "cutOff" });
+	});
+});
+
+/** 札の範囲(`REAP`)に残っている草の数。 */
+const ripe = ({ farm }: Scene) => ripeTiles(farm, { tx: 46, tz: 23, width: 5, depth: 5 }).length;
+/** 置き場と、肥やしの山にある草の数。 */
+const stocks = ({ village: { stores } }: Scene) => [YARD, COMPOST].map(({ id }) => stores.stock(id, "grass"));
+
+describe("someone who does the same over and over", () => {
+	it("clears the field without ever standing still, and then has nothing to do", () => {
+		const scene = startVillage(withPlan([ROUND]));
+		const { village, worker } = scene;
+		const all = ripe(scene);
+		expect(all).toBeGreaterThan(CARRY);
+		const seen = new Set<string>();
+		pass(scene, 300, () => {
+			seen.add(worker.condition);
+			return worker.condition === "idle";
+		});
+		expect([...seen]).toEqual(["working", "idle"]);
+		expect(ripe(scene)).toBe(0);
+		expect(stocks(scene)).toEqual([all - CARRY, CARRY]);
+		expect(worker.current).toBeNull();
+		expect(village.stopped).toEqual([worker]);
+	});
+
+	it("looks again after a while, and goes on when there is something to do", () => {
+		const scene = startVillage({ ...withPlan([ROUND]), ...yard(3) }, new Farm(plantValley(5)));
+		const { farm, village, worker } = scene;
+		clearField(farm);
+		pass(scene, 1, () => worker.condition === "idle");
+		pass(scene, 12, () => worker.condition !== "idle");
+		expect(worker.condition, "nothing has changed").toBe("idle");
+		village.dawn();
+		expect(worker.condition, "a new day is no reason to begin anew").toBe("idle");
+		village.stores.put(YARD.id, "grass", 7, { grass: 7 });
+		expect(pass(scene, 10, () => worker.condition === "working")).toBeLessThan(5.2);
+		pass(scene, 30, () => worker.condition === "idle");
+		expect(stocks(scene)).toEqual([0, 10]);
+	});
+
+	it("is done for the day after as many times as the card says", () => {
+		const scene = startVillage(
+			withPlan([
+				{ do: "repeat", times: 2, steps: [{ ...REAP, count: 3 }, TO_COMPOST] },
+				{ ...REAP, count: 1 },
+			]),
+		);
+		const { village, worker } = scene;
+		pass(scene, 200, () => worker.condition === "done");
+		expect(worker.condition).toBe("done");
+		expect(stocks(scene)).toEqual([0, 6]);
+		expect(worker.items["grass"]).toBe(1);
+		village.dawn();
+		expect(worker.condition).toBe("working");
+	});
+
+	it("does otherwise when it is not so", () => {
+		const choice: Step = { do: "if", when: FULL, steps: [TO_COMPOST], otherwise: [PUT] };
+		for (const [stored, after] of [
+			[0, [4, 0]],
+			[12, [12, 4]],
+		] as const) {
+			const scene = startVillage({ ...withPlan([choice], { items: { grass: 4 } }), ...yard(stored) });
+			pass(scene, 30, () => scene.worker.condition === "done");
+			expect(stocks(scene)).toEqual(after);
+		}
+	});
+
+	it("does not wait for what somebody else has just carried away", () => {
+		const scene = startVillage({ ...withPlan([ROUND], {}, 0), ...yard(10) });
+		const { village, worker } = scene;
+		clearField(scene.farm);
+		pass(scene, 5, () => worker.current?.do === "take");
+		expect(worker.current?.do).toBe("take");
+		village.stores.take(YARD.id, "grass", 8, {});
+		pass(scene, 20, () => worker.condition !== "working");
+		expect(worker.condition, "not stopped for want of grass").toBe("idle");
+		expect(stocks(scene)).toEqual([2, 0]);
+	});
+
+	it("shares the work with others who have the same plan, and nobody is left waiting", () => {
+		const { plans } = withPlan([ROUND]);
+		const others = ["youngWoman", "fisher"];
+		const scene = startVillage({
+			plans,
+			residents: [YOUNG_MAN, ...others].flatMap((id) => withPlan([ROUND], { id }).residents),
+		});
+		const { farm, village } = scene;
+		for (const id of others) {
+			village.addWorker(id, new Wanderer(tileCenter(25, 32), 0, createRandom(1), farm.blocked));
+		}
+		const all = ripe(scene);
+		const conditions = () => village.workers.map(({ condition }) => condition);
+		pass(scene, 300, () => conditions().every((condition) => condition === "idle"));
+		expect(conditions()).toEqual(["idle", "idle", "idle"]);
+		expect(ripe(scene)).toBe(0);
+		expect(stocks(scene).reduce((sum, count) => sum + count, 0)).toBe(all);
+	});
+
+	it("goes on inside of the same cards after the game was left", () => {
+		const through = startVillage(withPlan([ROUND]));
+		pass(through, 300, () => through.worker.condition === "idle");
+		let broken = startVillage(withPlan([ROUND]));
+		const depths = new Set<number>();
+		for (let leave = 0; leave < 60 && broken.worker.condition !== "idle"; leave++) {
+			const { worker } = broken;
+			pass(broken, 3, () => worker.condition === "idle");
+			depths.add(worker.draw()?.task?.marks.length ?? 0);
+			broken = reload(broken);
+			pass(broken, 0.1);
+		}
+		expect(depths).toContain(3);
+		expect(broken.village.draw().buildings).toEqual(through.village.draw().buildings);
 	});
 });
 
@@ -332,7 +470,7 @@ describe("a worker in a save", () => {
 			facing: scene.worker.facing,
 		});
 		expect(worker.items).toEqual(scene.worker.items);
-		expect(worker.current).toBe(1);
+		expect(worker.current?.do).toBe("put");
 		// 止まった理由はセーブにない。札をもう一度やると、同じ理由で止まる。
 		expect(worker.stop).toBeNull();
 		pass(again, 2, () => worker.stop !== null);
@@ -363,7 +501,7 @@ describe("a worker in a save", () => {
 		const { x, z } = tileCenter(60, 9);
 		const scene = startVillage(withPlan([REAP, PUT], { x, z }, 1));
 		expect(scene.worker.x).not.toBeCloseTo(x);
-		expect(scene.worker.current).toBe(1);
+		expect(scene.worker.current?.do).toBe("put");
 	});
 
 	it.each([
@@ -378,13 +516,17 @@ describe("a worker in a save", () => {
 		],
 	])("begins with the first card when the save says %s", (_name, marks) => {
 		const scene = startVillage(withPlan([REAP, PUT], { task: { plan: "p1", marks, done: 3 } }));
-		expect(scene.worker.current).toBe(0);
+		expect(scene.worker.current?.do).toBe("reap");
 	});
 
 	it.each([
 		["a card that nobody can do yet", withPlan([{ ...REAP, do: "till" }])],
 		["reaping something that does not grow yet", withPlan([{ ...REAP, item: "wheat" }, PUT])],
-		["cards inside of cards", withPlan([{ do: "repeat", times: null, steps: [REAP] }])],
+		["the same inside of another card", withPlan([{ do: "repeat", times: null, steps: [{ ...REAP, do: "till" }] }])],
+		[
+			"the same inside of an if",
+			withPlan([{ do: "if", when: FULL, steps: [REAP], otherwise: [{ ...PUT, at: null }] }]),
+		],
 		["a card that says nothing of where", withPlan([{ ...PUT, at: null }])],
 		["a card that says nothing of what", withPlan([{ ...PUT, item: null }])],
 		["reaping in a building", withPlan([{ ...REAP, at: { building: YARD.id } }])],
@@ -405,12 +547,29 @@ function randomSteps(seed: number): Step[] {
 		const count = random() < 0.5 ? null : randomInt(random, 0, 15);
 		const work = pick(random, ["reap", "reap", "put", "take"] as const);
 		const item = work === "reap" || random() < 0.8 ? "grass" : "wheat";
-		if (work !== "reap") return { do: work, item, count, at: { building: random() < 0.9 ? YARD.id : "b7" } };
+		if (work !== "reap")
+			return { do: work, item, count, at: { building: pick(random, [YARD.id, YARD.id, COMPOST.id, "b7"]) } };
 		const [tx, tz] = [randomInt(random, 40, 74), randomInt(random, 12, 39)];
 		return { do: work, item, count, at: { tx, tz, width: randomInt(random, 0, 9), depth: randomInt(random, 0, 9) } };
 	});
 }
-const grassIn = ({ village, worker }: Scene) => village.stores.stock(YARD.id, "grass") + (worker.items["grass"] ?? 0);
+/** 作業の札を、くり返しと「もし」の中に入れたもの。`depth` は、あと何段入れられるか。 */
+function randomNest(random: () => number, work: readonly Step[], depth: number): Step[] {
+	return Array.from({ length: randomInt(random, 0, 4) }, (): Step => {
+		const roll = depth === 0 ? 1 : random();
+		const inside = () => randomNest(random, work, depth - 1);
+		const building = random() < 0.9 ? YARD.id : "b7";
+		if (roll < 0.3) return { do: "repeat", times: random() < 0.5 ? null : randomInt(random, 0, 5), steps: inside() };
+		if (roll > 0.6) return pick(random, work) ?? { do: "repeat", times: 2, steps: [] };
+		const when: Question =
+			random() < 0.3
+				? { is: "full", building }
+				: { is: pick(random, ["atLeast", "below"] as const), building, item: "grass", count: randomInt(random, 0, 13) };
+		return { do: "if", when, steps: inside(), otherwise: inside() };
+	});
+}
+const grassIn = ({ village: { stores }, worker }: Scene) =>
+	stores.stock(YARD.id, "grass") + stores.stock(COMPOST.id, "grass") + (worker.items["grass"] ?? 0);
 
 describe("plans of every kind", () => {
 	it("never fail, never lose a thing, and always end in work, rest or a reason", () => {
@@ -431,6 +590,35 @@ describe("plans of every kind", () => {
 			}
 			expect(reload(scene).village.draw()).toEqual(village.draw());
 		});
+	});
+
+	it("never fail, hang or lose a thing either when cards stand inside of cards", () => {
+		const seen = new Set<string>();
+		// 谷を作るのは遅いので、4 つを使い回す。`Farm` は写しを取る。
+		const valleys = [1, 2, 3, 4].map((seed) => plantValley(seed));
+		forEachSeed(80, (seed) => {
+			const steps = randomNest(createRandom(seed), randomSteps(seed), 3);
+			const scene = startVillage(
+				{ ...withPlan(steps), ...yard(seed % 13) },
+				new Farm(pick(createRandom(seed), valleys) ?? VALLEY),
+			);
+			const { village, worker } = scene;
+			let grass = grassIn(scene);
+			const count = () => {
+				if (worker.justCut !== null) grass++;
+				return false;
+			};
+			for (let day = 0; day < 2; day++) {
+				pass(scene, 60, count);
+				seen.add(worker.condition);
+				expect(grassIn(scene)).toBe(grass);
+				expect(worker.items["grass"] ?? 0).toBeLessThanOrEqual(CARRY);
+				expect(reload(scene).village.draw()).toEqual(village.draw());
+				village.dawn();
+			}
+		});
+		expect([...seen]).toEqual(expect.arrayContaining(["done", "idle", "stopped"]));
+		expect(seen).not.toContain("strolling");
 	});
 
 	it("come out the same for the same seed", () => {

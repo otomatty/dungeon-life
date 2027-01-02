@@ -1,12 +1,15 @@
 // What is kept where in the village.
 // This module has no rendering dependencies, so it can be unit-tested.
 
+import type { Question } from "../../shared/plan.ts";
 import type { Building, Items } from "../../shared/save.ts";
 import { STORES, type StoreDef } from "./map.ts";
 
 /** How many pieces a store has room for, and what may be put there. */
 const STORE_KINDS: Readonly<Record<StoreDef["kind"], { room: number; holds: readonly string[] }>> = {
 	yard: { room: 12, holds: ["grass"] },
+	// What is heaped up here rots down for the fields (#32), so there is always room on top.
+	compost: { room: Number.POSITIVE_INFINITY, holds: ["grass"] },
 };
 
 /** How much there is of something. */
@@ -42,7 +45,7 @@ export class Stores {
 		return countOf(this.stores.get(id)?.items ?? {}, item);
 	}
 
-	/** How much there is in a store altogether, and how much it has room for. */
+	/** How much there is in a store altogether, and how much it has room for, which may be without end. */
 	fill(id: string): { total: number; room: number } {
 		const store = this.stores.get(id);
 		if (store === undefined) return { total: 0, room: 0 };
@@ -56,6 +59,18 @@ export class Stores {
 		if (store === undefined || !STORE_KINDS[store.def.kind].holds.includes(item)) return 0;
 		const { total, room } = this.fill(id);
 		return Math.max(0, room - total);
+	}
+
+	/** The answer to what a plan asks about a store. About one that is not there, nothing is so. */
+	isSo(question: Question): boolean {
+		const { building } = question;
+		if (!this.stores.has(building)) return false;
+		if (question.is === "full") {
+			const { total, room } = this.fill(building);
+			return total >= room;
+		}
+		const isEnough = this.stock(building, question.item) >= question.count;
+		return question.is === "atLeast" ? isEnough : !isEnough;
 	}
 
 	/** Moves up to `count` pieces out of someone's hands into a store. Returns how many fitted. */

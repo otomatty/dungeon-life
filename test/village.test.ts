@@ -13,6 +13,7 @@ import {
 	tileAt,
 	tileCenter,
 	YARD,
+	COMPOST,
 	type TilePos,
 } from "../src/client/game/map.ts";
 import { createRandom, pick } from "../src/client/game/random.ts";
@@ -120,6 +121,23 @@ describe("the yard", () => {
 		expect(stores.fill(YARD.id)).toEqual({ total: 7, room: 12 });
 	});
 
+	it("answers what a plan asks about it", () => {
+		const stores = new Stores([]);
+		const about = { building: YARD.id, item: "grass", count: 10 };
+		const answers = () =>
+			[{ is: "atLeast", ...about } as const, { is: "below", ...about } as const, { is: "full", ...about } as const].map(
+				(question) => stores.isSo(question),
+			);
+		expect(answers()).toEqual([false, true, false]);
+		stores.put(YARD.id, "grass", 10, { grass: 10 });
+		expect(answers()).toEqual([true, false, false]);
+		stores.put(YARD.id, "grass", 2, { grass: 2 });
+		expect(answers()).toEqual([true, false, true]);
+		// 無い建物については、何も当てはまらない。
+		expect(stores.isSo({ is: "full", building: "b1" })).toBe(false);
+		expect(stores.isSo({ is: "below", building: "b1", item: "grass", count: 5 })).toBe(false);
+	});
+
 	it("is not there under another name", () => {
 		const stores = new Stores([]);
 		const hands = { grass: 5 };
@@ -144,6 +162,29 @@ describe("the yard", () => {
 });
 
 const cut = (tx: number, tz: number) => ({ do: "reap", item: "grass", at: { tx, tz } }) as const;
+describe("the compost", () => {
+	it("takes in any amount of grass, and is never full", () => {
+		const stores = new Stores([]);
+		const hands = { grass: 500, wood: 1 };
+		expect(stores.put(COMPOST.id, "grass", 500, hands)).toBe(500);
+		expect(stores.put(COMPOST.id, "wood", 1, hands)).toBe(0);
+		expect(stores.isSo({ is: "full", building: COMPOST.id })).toBe(false);
+		expect(stores.take(COMPOST.id, "grass", 20, hands)).toBe(20);
+		expect(stores.draw()).toEqual([
+			{ id: COMPOST.id, kind: "compost", place: null, level: 1, work: 0, items: { grass: 480 } },
+		]);
+	});
+
+	it("says that there is always room", () => {
+		const stores = new Stores([]);
+		const talk = () => talkAtStore(COMPOST, stores, {}, () => {});
+		expect(talk()).toMatchObject({ speaker: "肥やしの山", lines: ["何も積んでいない。いくらでも積める。"] });
+		stores.put(COMPOST.id, "grass", 24, { grass: 24 });
+		expect(talk().lines).toEqual(["24積んである。まだまだ積める。"]);
+		expect(talk().choices?.map(({ label }) => label)).toEqual(["草を取り出す(24)", "やめる"]);
+	});
+});
+
 const put = { do: "put", item: "grass", count: null, building: YARD.id } as const;
 const take = (count: number) => ({ do: "take", item: "grass", count, building: YARD.id }) as const;
 

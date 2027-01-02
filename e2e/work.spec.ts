@@ -1,8 +1,8 @@
 // 通しのテスト(#72): 住民に仕事を見せて任せる → 住民が働く → 困ると止まって理由を言う → 片づけると続きをやる。
 //
 // 若者の家は荒れ地から遠いので、はじめから荒れ地のそばにいるセーブを使い、長い距離を歩かない。
-import { DUNGEON_ENTRANCE, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
-import type { Step } from "../src/shared/plan.ts";
+import { COMPOST, DUNGEON_ENTRANCE, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
+import type { Mark, Step } from "../src/shared/plan.ts";
 import type { Resident, SaveData } from "../src/shared/save.ts";
 import { expect, test } from "./fixtures.ts";
 import {
@@ -25,10 +25,30 @@ const FIELD = { tx: 46, tz: 23, width: 5, depth: 5 };
 const REAP: Step = { do: "reap", item: "grass", count: null, at: FIELD };
 const PUT: Step = { do: "put", item: "grass", count: null, at: { building: YARD.id } };
 
-/** 若者が `tile` にいて、`steps` の `step` 番目の札まで来ている村。 */
+/** 刈って置き場に置き、10 たまったら肥やしの山へ運ぶのを、ずっとくり返す。 */
+const ROUND: Step = {
+	do: "repeat",
+	times: null,
+	steps: [
+		REAP,
+		PUT,
+		{
+			do: "if",
+			when: { is: "atLeast", building: YARD.id, item: "grass", count: 10 },
+			steps: [
+				{ do: "take", item: "grass", count: 10, at: { building: YARD.id } },
+				{ ...PUT, at: { building: COMPOST.id } },
+			],
+			otherwise: [],
+		},
+	],
+};
+const mark = (step: number): Mark => ({ step, round: 0, otherwise: false });
+
+/** 若者が `tile` にいて、`steps` の `step` 番目の札まで来ている村。札の中にいるときは、外側からの番号を並べる。 */
 function villageAtWork(
 	tile: TilePos,
-	{ steps, step, carried = 0, stored }: { steps: Step[]; step: number; carried?: number; stored: number },
+	{ steps, step, carried = 0, stored }: { steps: Step[]; step: number | number[]; carried?: number; stored: number },
 ): SaveData["village"] {
 	const resident: Resident = {
 		id: YOUNG_MAN,
@@ -37,7 +57,7 @@ function villageAtWork(
 		home: null,
 		skills: {},
 		items: carried === 0 ? {} : { grass: carried },
-		task: { plan: PLAN, marks: [{ step, round: 0, otherwise: false }], done: 0 },
+		task: { plan: PLAN, marks: [step].flat().map((index) => mark(index)), done: 0 },
 	};
 	return {
 		...makeSave(tile).village,
@@ -115,6 +135,28 @@ test("a villager who cannot go on waits, and goes on once the hero has put it ri
 	await expect(ui.stopped(page)).toBeHidden();
 	await expect(ui.tag(page, YARD.id)).toHaveText("4 / 12");
 	await expect(ui.tag(page, YOUNG_MAN)).toHaveCount(0);
+});
+
+test("a villager who goes round and round carries the full yard over to the compost", async ({ page }) => {
+	test.setTimeout(400_000);
+	const village = villageAtWork({ tx: 47, tz: 23 }, { steps: [ROUND], step: [0, 1], carried: 4, stored: 8 });
+	await openGame(page, { save: makeSave({ tx: 48, tz: 23 }, { facing: "left", village }) });
+	await expect(ui.promptMain(page)).toContainText("話す");
+	// 話しているあいだは、中に入る札が字下げされて見える。
+	await page.keyboard.press("Space");
+	await expect(ui.cards(page)).toHaveText([
+		"ずっと くり返す",
+		"刈る 草・荒れ地",
+		"置く 草・置き場",
+		"置き場の草が 10 たまったら",
+		"取る 草 10・置き場",
+		"置く 草・肥やしの山",
+	]);
+	await expect(ui.tag(page, COMPOST.id)).toHaveText("10", { timeout: 120_000 });
+	await expect(ui.tag(page, YARD.id)).toHaveText("2 / 12");
+	await expect(ui.stopped(page)).toBeHidden();
+	// 止まらずに、また刈りに行く。
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText(/^\d+$/u, { timeout: 120_000 });
 });
 
 test("the word of the village stays behind when the hero goes down into the dungeon", async ({ page }) => {

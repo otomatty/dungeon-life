@@ -1,16 +1,23 @@
 // The cards a plan is made of, as far as the people of the village can do them, and how they learn
 // them by watching the hero (docs/plan.md). This module has no rendering dependencies, so it can be unit-tested.
 
-import type { Area, Plan } from "../../shared/plan.ts";
+import type { Area, Question, Step } from "../../shared/plan.ts";
 import { MAP_DEPTH, MAP_WIDTH, type TilePos } from "./map.ts";
 
 /**
  * A piece of work someone can do. The other kinds of cards come later (#72, #32), and nothing but
  * the weeds of the wasteland grows yet.
  */
-export type Card =
+export type WorkCard =
 	| { do: "reap"; item: "grass"; count: number | null; at: Area }
 	| { do: "take" | "put"; item: string; count: number | null; at: { building: string } };
+
+/** A piece of work, or a card that holds others. */
+export type Card =
+	| WorkCard
+	/** `times`: how many times they are to be done, or null for ever. */
+	| { do: "repeat"; times: number | null; steps: readonly Card[] }
+	| { do: "if"; when: Question; steps: readonly Card[]; otherwise: readonly Card[] };
 
 /** Something the hero has just done in front of someone who watches. */
 export type Deed =
@@ -29,18 +36,31 @@ export function cardLimit(stage: number): number {
 }
 
 /** The cards of a plan, or null when there is something in it that nobody can do yet. */
-export function cardsOf(plan: Plan): Card[] | null {
+export function cardsOf({ steps }: { steps: readonly Step[] }): Card[] | null {
 	const cards: Card[] = [];
-	for (const step of plan.steps) {
-		if (step.do === "repeat" || step.do === "if") return null;
-		const { item, count, at } = step;
-		if (item === null || at === null) return null;
-		if (step.do === "reap" && item === "grass" && "width" in at) cards.push({ do: "reap", item, count, at });
-		else if ((step.do === "take" || step.do === "put") && "building" in at)
-			cards.push({ do: step.do, item, count, at });
-		else return null;
+	for (const step of steps) {
+		const card = cardOf(step);
+		if (card === null) return null;
+		cards.push(card);
 	}
 	return cards;
+}
+
+function cardOf(step: Step): Card | null {
+	if (step.do === "repeat") {
+		const steps = cardsOf(step);
+		return steps === null ? null : { do: "repeat", times: step.times, steps };
+	}
+	if (step.do === "if") {
+		const steps = cardsOf(step);
+		const otherwise = cardsOf({ steps: step.otherwise });
+		return steps === null || otherwise === null ? null : { do: "if", when: step.when, steps, otherwise };
+	}
+	const { item, count, at } = step;
+	if (item === null || at === null) return null;
+	if (step.do === "reap" && item === "grass" && "width" in at) return { do: "reap", item, count, at };
+	if ((step.do === "take" || step.do === "put") && "building" in at) return { do: step.do, item, count, at };
+	return null;
 }
 
 export function isInArea({ tx, tz }: TilePos, area: Area): boolean {
@@ -59,7 +79,7 @@ function areaAround({ tx, tz }: TilePos): Area {
 }
 
 /** True when a deed only goes on with the work on a card: the same thing in the same place. */
-function goesOn(card: Card, deed: Deed): boolean {
+function goesOn(card: WorkCard, deed: Deed): boolean {
 	if (card.item !== deed.item) return false;
 	if (deed.do === "reap") return card.do === "reap" && isInArea(deed.at, card.at);
 	return card.do === deed.do && "building" in card.at && card.at.building === deed.building;
@@ -67,11 +87,11 @@ function goesOn(card: Card, deed: Deed): boolean {
 
 /** What someone has seen so far of the work they are being shown. */
 export class Lesson {
-	private readonly learned: Card[] = [];
+	private readonly learned: WorkCard[] = [];
 
 	constructor(readonly limit: number) {}
 
-	get cards(): readonly Card[] {
+	get cards(): readonly WorkCard[] {
 		return this.learned;
 	}
 
