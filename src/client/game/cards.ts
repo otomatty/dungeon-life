@@ -63,6 +63,32 @@ function cardOf(step: Step): Card | null {
 	return null;
 }
 
+/** How many cards there are altogether, those inside of others too. */
+export function sizeOf(cards: readonly Card[]): number {
+	let size = 0;
+	for (const card of cards) {
+		size += 1;
+		if (card.do === "repeat" || card.do === "if") size += sizeOf(card.steps);
+		if (card.do === "if") size += sizeOf(card.otherwise);
+	}
+	return size;
+}
+
+/** The pieces of work in a plan, those inside of other cards too. */
+export function worksIn(cards: readonly Card[]): WorkCard[] {
+	return cards.flatMap((card) => {
+		if (card.do === "repeat") return worksIn(card.steps);
+		return card.do === "if" ? worksIn([...card.steps, ...card.otherwise]) : [card];
+	});
+}
+
+/** A plan with more cards after its last. What comes after a card that goes on for ever is never done, so there they go inside of it. */
+function followedBy(cards: readonly Card[], more: readonly Card[]): Card[] {
+	const last = cards.at(-1);
+	if (last?.do !== "repeat" || last.times !== null) return [...cards, ...more];
+	return [...cards.slice(0, -1), { ...last, steps: followedBy(last.steps, more) }];
+}
+
 export function isInArea({ tx, tz }: TilePos, area: Area): boolean {
 	return tx >= area.tx && tx < area.tx + area.width && tz >= area.tz && tz < area.tz + area.depth;
 }
@@ -89,9 +115,24 @@ function goesOn(card: WorkCard, deed: Deed): boolean {
 export class Lesson {
 	private readonly learned: WorkCard[] = [];
 
-	constructor(readonly limit: number) {}
+	/** `known`: the cards of the plan that goes on with what they are shown. */
+	constructor(
+		readonly limit: number,
+		private readonly known: readonly Card[] = [],
+	) {}
 
-	get cards(): readonly WorkCard[] {
+	/** All they have in mind: what they knew, and then what they have seen. */
+	get cards(): readonly Card[] {
+		return this.learned.length === 0 ? this.known : followedBy(this.known, this.learned);
+	}
+
+	/** True when what they are shown goes on with a plan they know. */
+	get further(): boolean {
+		return this.known.length > 0;
+	}
+
+	/** What they have been shown this time. */
+	get seen(): readonly WorkCard[] {
 		return this.learned;
 	}
 
@@ -102,7 +143,7 @@ export class Lesson {
 	watch(deed: Deed): "new" | "known" | "tooMuch" {
 		const last = this.learned.at(-1);
 		if (last !== undefined && goesOn(last, deed)) return "known";
-		if (this.learned.length >= this.limit) return "tooMuch";
+		if (sizeOf(this.known) + this.learned.length >= this.limit) return "tooMuch";
 		if (deed.do === "reap") this.learned.push({ do: "reap", item: deed.item, count: null, at: areaAround(deed.at) });
 		else {
 			// The hero may have taken more than anyone else can carry.

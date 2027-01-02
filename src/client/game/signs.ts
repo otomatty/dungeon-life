@@ -1,5 +1,5 @@
 import type { Facing } from "../../shared/save.ts";
-import type { Card } from "./cards.ts";
+import { sizeOf, worksIn, type Card } from "./cards.ts";
 import { complaint, CONVERSATIONS, describeCard, OTHERWISE, TEXT } from "./content.ts";
 import type { Farm } from "./farm.ts";
 import { heightAt, STORES, tileCenter, type TilePos } from "./map.ts";
@@ -53,7 +53,8 @@ export interface PlanPanel {
 
 /** Everything that hangs over the village. People who have nothing to say and hold nothing have no sign. */
 export function signsOf({ stores, workers }: Village): Sign[] {
-	const signs = STORES.map(({ id, tx, tz }): Sign => {
+	const inUse = STORES.filter(({ id }) => stores.isInUse(id));
+	const signs = inUse.map(({ id, tx, tz }): Sign => {
 		const { total, room } = stores.fill(id);
 		const { x, z } = tileCenter(tx, tz);
 		const goods = { icon: "grass", count: Number.isFinite(room) ? `${total} / ${room}` : `${total}` } as const;
@@ -63,7 +64,7 @@ export function signsOf({ stores, workers }: Village): Sign[] {
 		const words = stop === null ? TEXT.overHead[condition] : complaint(stop);
 		const carried = countOf(items, "grass");
 		if (words === "" && carried === 0) continue;
-		const stacked = STORES.some(({ tx, tz }) => {
+		const stacked = inUse.some(({ tx, tz }) => {
 			const store = tileCenter(tx, tz);
 			return Math.hypot(store.x - x, store.z - z) < IN_FRONT;
 		});
@@ -100,7 +101,7 @@ export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanP
 	const current = worker.current === null ? -1 : rows.findIndex(({ card }) => card === worker.current);
 	return {
 		title: worker === watcher ? TEXT.watchingPlan(name) : TEXT.plan(name),
-		note: worker.limit === null ? "" : `${worker.cards.length} / ${worker.limit}`,
+		note: worker.limit === null ? "" : `${sizeOf(worker.cards)} / ${worker.limit}`,
 		rows: rows.map(({ text, depth }) => ({ text, depth })),
 		current: current === -1 ? null : current,
 	};
@@ -108,7 +109,7 @@ export function planToShow({ watcher }: Village, spokenTo: Worker | null): PlanP
 
 /** The land that is being left to whoever is watching, as far as there is still something to cut. */
 export function landToShow({ watcher }: Village, farm: Farm): TilePos[] {
-	return (watcher?.cards ?? []).flatMap((card) => (card.do === "reap" ? ripeTiles(farm, card.at) : []));
+	return worksIn(watcher?.cards ?? []).flatMap((card) => (card.do === "reap" ? ripeTiles(farm, card.at) : []));
 }
 
 /** Whom to look at next: the one after `last`, and after the last of them nobody, which is the hero again. */

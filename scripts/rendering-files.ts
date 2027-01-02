@@ -17,6 +17,7 @@ export const RENDERING_FILES = [
 	"src/client/game/texture.ts",
 	"src/client/game/villageView.ts",
 	"src/client/main.ts",
+	"src/client/planEditor.ts",
 	"src/client/screen.ts",
 	"src/client/ui.ts",
 ];

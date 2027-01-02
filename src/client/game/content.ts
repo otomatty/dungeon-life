@@ -114,6 +114,37 @@ export function describeCard(card: Card): string {
 /** Stands before the cards that are for when what an `if` asks is not so. */
 export const OTHERWISE = "そうでなければ";
 
+/** The number of a card by itself. Null: for ever, or as much as there is. */
+export function describeAmount(card: Card, amount: number | null): string {
+	if (card.do === "repeat") return amount === null ? "ずっと" : `${amount}回`;
+	return amount === null ? "あるだけ" : `${amount}`;
+}
+
+/** What is written where the cards of a plan are put right. */
+export const EDIT_TEXT = {
+	put: "ここへ",
+	putOtherwise: "そうでなければ、ここへ",
+	/** Stands inside of a card that holds no others. */
+	empty: "まだ何もない",
+	hint: {
+		pick: "札を押すと、動かしたり変えたりできる",
+		place: "動かすなら、置く所を押す",
+		placeNew: "置く所を押す。下に続く札は、中に入る",
+		nowhere: (levels: number) => `札の中に入れられるのは${levels}段まで`,
+		full: (limit: number) => `覚えられるのは${limit}枚まで`,
+	},
+	add: { repeat: "＋ ずっと くり返す", if: "＋ たまったら" },
+	less: "減らす",
+	more: "増やす",
+	question: "条件を変える",
+	place: "場所を変える",
+	remove: "外す",
+	undo: "1つ前に戻す",
+	cancel: "やめる",
+	keep: "これでお願い",
+	size: (size: number, limit: number) => `${size} / ${limit}枚`,
+} as const;
+
 /** What someone who has stopped says: what it is that somebody has to do something about. */
 export function complaint(stop: Stop): string {
 	if (stop.why === "lacking") return `${goodsName(stop.item)}が足りないんだ`;
@@ -124,6 +155,8 @@ export function complaint(stop: Stop): string {
 export const WORK_TALK = {
 	ask: {
 		watch: "仕事を見ていてほしい",
+		edit: "段取りを直す",
+		next: "続きを見せる",
 		more: "もう少し見ていて",
 		entrust: "これでお願い",
 		again: "はじめから見せる",
@@ -136,6 +169,7 @@ export const WORK_TALK = {
 		"草を刈って、置き場に置く。そんなふうに、ひととおりやって見せてくれ。終わったら声をかけてくれよ。",
 	],
 	watchingAgain: ["よし、はじめから見せてくれ。"],
+	watchingOn: ["わかった。いまの仕事の続きだな。やって見せてくれ。"],
 	nothingSeen: ["まだ何も見てないよ。草を刈ったり、置き場に置いたりして見せてくれ。"],
 	seen: (cards: number) => [`${cards}つ覚えたよ。この順にやればいいんだな？`],
 	accepted: ["引き受けたよ。", "毎朝、この順にやるよ。困ったら手を止めて言うから、気にかけてくれ。"],
@@ -147,14 +181,35 @@ export const WORK_TALK = {
 		idle: "ひととおり見てきたけど、することがなかったよ。",
 	},
 	stopped: (stop: Stop) => `${complaint(stop)}。片づいたら、続きをやるよ。`,
+	/** Where to turn to when a store is full for the first time. */
+	askPeddler: "そういえば、焚き火のそばの行商人が、いい手を知ってるらしいよ。",
+	/** Said once their plan has been put right. */
+	putRight: "若者「わかった。このとおりにやるよ」",
 	/** Said in passing, while they watch. */
 	tooMuch: "若者「これ以上は、覚えきれないよ」",
 	tooHard: "若者「岩や切り株は、おれには動かせないよ」",
 } as const;
 
+/** What the peddler says to someone whose helper did not know where to put things (docs/plan.md). */
+export const TALLY_TALK = {
+	offer: [
+		"若いのが、草の置き場がいっぱいで困っていたよ。",
+		"橋のたもとに、使っていない囲いがあるだろう。あそこに積んでおくといい。寝かせれば、いずれ畑の肥やしになる。",
+		"それと、これを持っていきな。割り符だ。棒に数を刻んで縦に割り、片方を相手に渡すのさ。",
+	],
+	accept: "割り符を受け取る",
+	given: [
+		"「ずっと」や「10 たまったら」を刻んで渡せば、相手はそのとおりにやってくれる。",
+		"若いのに声をかけて、段取りを直してごらん。",
+	],
+} as const;
+
 /** What is said in front of a store. */
 export const STORE_TALK = {
 	name: (kind: StoreDef["kind"]) => STORE_NAMES[kind],
+	/** The same for one that nobody uses yet. */
+	unusedName: "古い囲い",
+	unused: "枝を編んだ、古い囲いだ。いまは使われていない。",
 	empty: (room: number) =>
 		Number.isFinite(room) ? `何も置いていない。${room}まで置ける。` : "何も積んでいない。いくらでも積める。",
 	holds: (total: number, room: number) => {

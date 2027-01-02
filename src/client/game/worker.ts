@@ -66,8 +66,12 @@ export class Worker {
 	justCut: TilePos | null = null;
 	/** Why they stand still, or null while they can get on. */
 	stop: Stop | null = null;
+	/** True once they have stood before a store that had no room left. */
+	foundFull = false;
 	/** True while they have their hands on the work, and not only walk there. */
 	labouring = false;
+	/** True while their plan is being put right: they wait for it where they are. */
+	waiting = false;
 
 	private readonly walker: Walker;
 	private job: Job | null = null;
@@ -116,7 +120,22 @@ export class Worker {
 
 	/** The cards they have in mind: those they have been shown so far, or those of their job. */
 	get cards(): readonly Card[] {
-		return this.lesson?.cards ?? this.job?.cards ?? [];
+		return this.lesson?.cards ?? this.jobCards;
+	}
+
+	/** The cards of the job they have, also while they watch something else. */
+	get jobCards(): readonly Card[] {
+		return this.job?.cards ?? [];
+	}
+
+	/** True while they watch what is to come after the job they have. */
+	get watchesFurther(): boolean {
+		return this.lesson?.further ?? false;
+	}
+
+	/** What they have been shown, while they are watching. */
+	get seen(): readonly WorkCard[] {
+		return this.lesson?.seen ?? [];
 	}
 
 	/** Which of their cards they are at, or null while they are not at work. */
@@ -158,9 +177,12 @@ export class Worker {
 		this.course = new Course(job.cards, saved.task);
 	}
 
-	/** Begins to watch the hero. A job they have stays theirs until they are given another. */
-	watch(limit: number) {
-		this.lesson = new Lesson(limit);
+	/**
+	 * Begins to watch the hero. A job they have stays theirs until they are given another.
+	 * `known`: the cards that what they are shown is to go on with.
+	 */
+	watch(limit: number, known: readonly Card[] = []) {
+		this.lesson = new Lesson(limit, known);
 		this.halt();
 		this.followed = null;
 	}
@@ -196,7 +218,8 @@ export class Worker {
 	update(deltaSec: number, hero: { x: number; z: number }) {
 		this.justCut = null;
 		this.labouring = false;
-		if (this.lesson !== null) this.follow(deltaSec, hero);
+		if (this.waiting) this.walker.moving = false;
+		else if (this.lesson !== null) this.follow(deltaSec, hero);
 		else if (this.job !== null) this.work(deltaSec);
 		else if (this.homeward) this.goHome(deltaSec);
 		else this.stroll(deltaSec, hero);
@@ -306,6 +329,7 @@ export class Worker {
 				return;
 			} else if (!course.reconsider(isSo)) {
 				this.stop = next;
+				this.foundFull ||= next.why === "full";
 				this.pause = LOOK_AGAIN_SECONDS;
 				return;
 			}

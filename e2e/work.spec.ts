@@ -1,7 +1,9 @@
 // 通しのテスト(#72): 住民に仕事を見せて任せる → 住民が働く → 困ると止まって理由を言う → 片づけると続きをやる。
+// いっぱいで止まったあとは、行商人から割り符をもらい、段取りの札を直して、止まらずに回るようにする。
 //
 // 若者の家は荒れ地から遠いので、はじめから荒れ地のそばにいるセーブを使い、長い距離を歩かない。
-import { COMPOST, DUNGEON_ENTRANCE, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
+import { COMPOST, DUNGEON_ENTRANCE, NPCS, tileCenter, YARD, type TilePos } from "../src/client/game/map.ts";
+import { TALLY } from "../src/client/game/village.ts";
 import type { Mark, Step } from "../src/shared/plan.ts";
 import type { Resident, SaveData } from "../src/shared/save.ts";
 import { expect, test } from "./fixtures.ts";
@@ -140,12 +142,74 @@ test("a villager who cannot go on waits, and goes on once the hero has put it ri
 test("a villager who goes round and round carries the full yard over to the compost", async ({ page }) => {
 	test.setTimeout(400_000);
 	const village = villageAtWork({ tx: 47, tz: 23 }, { steps: [ROUND], step: [0, 1], carried: 4, stored: 8 });
-	await openGame(page, { save: makeSave({ tx: 49, tz: 22 }, { village }) });
+	await openGame(page, { save: makeSave({ tx: 49, tz: 22 }, { village, items: { [TALLY]: 1 } }) });
 	await expect(ui.tag(page, COMPOST.id)).toHaveText("10", { timeout: 120_000 });
 	await expect(ui.tag(page, YARD.id)).toHaveText("2 / 12");
 	await expect(ui.stopped(page)).toBeHidden();
 	// 止まらずに、また刈りに行く。
 	await expect(ui.tag(page, YOUNG_MAN)).toHaveText(/^\d+$/u, { timeout: 120_000 });
+});
+
+test("the peddler has the tally stick for the hero once the yard was full", async ({ page }) => {
+	const village = villageAtWork({ tx: 47, tz: 23 }, { steps: [REAP, PUT], step: 1, carried: 4, stored: 12 });
+	const peddler = NPCS.find(({ id }) => id === "peddler");
+	if (peddler === undefined) throw new Error("行商人が NPCS にいません。");
+	const inFront = { tx: peddler.tx, tz: peddler.tz + 1 };
+	await openGame(page, { save: makeSave(inFront, { facing: "up", village }) });
+	// 知らせを押して、囲いのそばにいる若者を映す。使われていない囲いの上には、まだ何も出ない。
+	const compost = ui.tag(page, COMPOST.id);
+	await expect(ui.stopped(page)).toHaveText("1人が手を止めている");
+	await ui.stopped(page).click();
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText("置き場がいっぱいで、置けないよ4");
+	await expect(compost).toHaveCount(0);
+	await ui.stopped(page).click();
+
+	await expect(ui.promptMain(page)).toContainText("話す");
+	await choose(page, "割り符を受け取る");
+	await expect(ui.dialogue(page)).toBeHidden();
+	await ui.stopped(page).click();
+	await expect(compost).toHaveText("0");
+});
+
+test("the hero puts the cards right, and the villager goes round without stopping", async ({ page }) => {
+	test.setTimeout(400_000);
+	// 見せて覚えたままの 4 枚。くり返しがないので、1 回やったら終わってしまう。
+	const steps: Step[] = [
+		REAP,
+		PUT,
+		{ do: "take", item: "grass", count: 10, at: { building: YARD.id } },
+		{ ...PUT, at: { building: COMPOST.id } },
+	];
+	const village = villageAtWork({ tx: 46, tz: 23 }, { steps, step: 4, carried: 10, stored: 2 });
+	await openGame(page, { save: makeSave({ tx: 47, tz: 23 }, { facing: "left", village, items: { [TALLY]: 1 } }) });
+	await expect(ui.promptMain(page)).toContainText("話す");
+	await choose(page, "段取りを直す");
+	const editor = page.locator("#plan-edit");
+	await expect(editor).toBeVisible();
+	const slots = editor.locator(".is-slot");
+	await editor.getByRole("button", { name: "ずっと くり返す" }).click();
+	await slots.first().click();
+	await editor.getByRole("button", { name: "＋ たまったら" }).click();
+	await slots.nth(3).click();
+	await expect(editor.locator("#plan-edit-rows li")).toHaveText([
+		"ずっと くり返す",
+		"刈る 草・荒れ地",
+		"置く 草・置き場",
+		"置き場の草が 10 たまったら",
+		"取る 草 10・置き場",
+		"置く 草・肥やしの山",
+	]);
+	await editor.getByRole("button", { name: "これでお願い" }).click();
+	await expect(editor).toBeHidden();
+
+	// 持っている 10 を置き場に置き、たまったので 10 を山へ運んで、また刈りに行く。
+	await expect(ui.tag(page, COMPOST.id)).toHaveText("10", { timeout: 120_000 });
+	await expect(ui.tag(page, YARD.id)).toHaveText("2 / 12");
+	await expect(ui.stopped(page)).toBeHidden();
+	await expect(ui.tag(page, YOUNG_MAN)).toHaveText(/^\d+$/u, { timeout: 120_000 });
+	await page.reload();
+	await waitForLoaded(page);
+	await expect(ui.tag(page, COMPOST.id)).toHaveText(/^[1-9]/u);
 });
 
 test("the word of the village stays behind when the hero goes down into the dungeon", async ({ page }) => {

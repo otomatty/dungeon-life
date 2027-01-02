@@ -2,6 +2,7 @@ import { Group, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebG
 import type { SaveData } from "../../shared/save.ts";
 import type { SaveClient } from "../save/SaveClient.ts";
 import { screenSize } from "../screen.ts";
+import { PlanEditor } from "../planEditor.ts";
 import type { Tag, Ui } from "../ui.ts";
 import { createRandom } from "./random.ts";
 import { facingTowards, Wanderer } from "./wander.ts";
@@ -43,10 +44,10 @@ import { createPostProcessing, type PostProcessing } from "./post.ts";
 import { createProps, type Props } from "./props.ts";
 import { landToShow, nearestTo, nextToLookAt, planToShow, REACH, signsOf } from "./signs.ts";
 import { createTerrain, type Terrain } from "./terrain.ts";
-import { TEACHABLE, Village } from "./village.ts";
+import { TALLY, TEACHABLE, Village } from "./village.ts";
 import { VillageView } from "./villageView.ts";
 import type { Worker } from "./worker.ts";
-import { talkAtStore, talkWithWorker } from "./workTalk.ts";
+import { talkAtStore, talkWithPeddler, talkWithWorker, type Talk } from "./workTalk.ts";
 
 const PLAYER_SPEED = 3.4;
 const PLAYER_RADIUS = 0.28;
@@ -57,6 +58,8 @@ const FOCUS_HEIGHT = 0.5;
 const FOCUS_LEAD = 2;
 /** The view widens with distance: this much wider than at the hero, the end of the drawn land must still lie outside it. */
 const VIEW_SPREAD = 1.8;
+/** While a plan is put right, its worker stands in the free part of the screen: this far from the middle, from 0 to 1 at the edge. */
+const ASIDE = { left: 0.5, up: 0.45 };
 /** In a dungeon the hero glides from tile to tile at this speed, in tiles per second. */
 const STEP_SPEED = 7.5;
 /** In the village the game saves by itself this often. */
@@ -102,6 +105,9 @@ export class Game {
 	private lookedAt: Worker | null = null;
 	/** With whom the hero talks, or last talked, if it is someone who can be taught. */
 	private spokenTo: Worker | null = null;
+	private readonly planEditor = new PlanEditor();
+	/** Whose plan is being put right, if any. */
+	private edited: Worker | null = null;
 	private readonly dungeon: DungeonView;
 	/** The expedition in progress, or null while in town. */
 	private run: Run | null = null;
@@ -132,6 +138,8 @@ export class Game {
 	/** Limits on the point the camera looks at, so the view never drifts far off the edge of the diorama. */
 	private cameraMaxX = 0;
 	private cameraMaxZ = 0;
+	/** How far the land reaches from the middle of the screen to its edges, to the side and towards the viewer. */
+	private readonly viewReach = { x: 0, z: 0 };
 	private elapsedSec = 0;
 	/** What the clock of the village shows, in minutes from midnight. */
 	private minute: number;
@@ -173,7 +181,7 @@ export class Game {
 		this.props = createProps(art, valley);
 		this.dayNight = new DayNight(this.scene, touchDevice ? 2048 : 4096);
 		this.farmView = new FarmView(art, valley);
-		this.village = new Village(this.origin.village, this.farm);
+		this.village = new Village(this.origin.village, this.farm, (this.items[TALLY] ?? 0) > 0);
 		this.villageView = new VillageView(art);
 		this.town.add(this.terrain.object, this.farmView.object, this.props.object, this.villageView.object);
 		this.dungeon = new DungeonView(art);
@@ -286,10 +294,30 @@ export class Game {
 					const player = this.player.object.position;
 					actor.facing = facingTowards(player.x - position.x, player.z - position.z);
 					this.spokenTo = worker;
-					this.ui.startDialogue(worker === null ? conversation : talkWithWorker(this.village, worker));
+					this.ui.startDialogue(this.talkWith(npc.id, worker) ?? conversation);
 				},
 			});
 		}
+	}
+
+	/** What someone has to say that depends on how the village is getting on, or null when they always say the same. */
+	private talkWith(id: string, worker: Worker | null): Talk | null {
+		if (worker !== null) {
+			return talkWithWorker(this.village, worker, () => {
+				this.putRight(worker);
+			});
+		}
+		return id === "peddler" ? talkWithPeddler(this.village, this.items) : null;
+	}
+
+	/** Opens someone's plan. Until the player is through with it, the hero stays where they are. */
+	private putRight(worker: Worker) {
+		const edit = this.village.takePlan(worker);
+		this.edited = worker;
+		this.planEditor.open(TEXT.plan(CONVERSATIONS[worker.id]?.speaker ?? ""), edit, (keep) => {
+			this.edited = null;
+			if (this.village.returnPlan(worker, keep ? edit : null)) this.ui.toast(WORK_TALK.putRight);
+		});
 	}
 
 	private addStores() {
@@ -373,6 +401,8 @@ export class Game {
 		const reachSideways = this.cameraOffset.length() * Math.tan(halfFov) * aspect;
 		this.cameraMaxZ = MAP_DEPTH / 2 + SCENERY_MARGIN - this.cameraOffset.z + reachToBottom;
 		this.cameraMaxX = Math.max(0, MAP_WIDTH / 2 + SCENERY_MARGIN - reachSideways * VIEW_SPREAD);
+		this.viewReach.x = reachSideways;
+		this.viewReach.z = this.cameraOffset.z - reachToBottom;
 		// A dungeon is walled in on every side, so there the camera simply follows the hero.
 		if (this.run !== null) this.cameraMaxZ = this.cameraMaxX = Number.POSITIVE_INFINITY;
 	}
@@ -404,7 +434,13 @@ export class Game {
 		const control = (label: string | null) => {
 			this.ui.setControls({ main: label === null ? null : { label, key: "Space" }, second: null });
 		};
-		if (this.ui.dialogueOpen) {
+		if (this.edited !== null) {
+			if (pressed !== null) this.planEditor.moveFocus(pressed.x, pressed.z);
+			if (action) this.planEditor.pressFocused();
+			control(null);
+			this.player.update(deltaSec, false);
+			this.farmView.mark(null);
+		} else if (this.ui.dialogueOpen) {
 			if (pressed !== null) this.ui.moveChoice(Math.sign(pressed.x === 0 ? pressed.z : pressed.x));
 			control(this.ui.choosing ? TEXT.choose : TEXT.next);
 			if (action) this.ui.advanceDialogue();
@@ -774,14 +810,18 @@ export class Game {
 	}
 
 	private updateCamera(deltaSec: number) {
-		const { lookedAt } = this;
+		const lookedAt = this.edited ?? this.lookedAt;
+		// The camera turns to the right of whoever's plan is open, and below them: there the screen is full of cards and buttons.
+		const aside =
+			this.edited === null ? { x: 0, z: 0 } : { x: this.viewReach.x * ASIDE.left, z: this.viewReach.z * ASIDE.up };
 		const hero = this.player.object.position;
 		const player = lookedAt === null ? hero : { x: lookedAt.x, y: heightAt(lookedAt.x, lookedAt.z), z: lookedAt.z };
 		// The camera rises and sinks with the hero as they climb the terraces.
 		this.cameraGoal.set(
-			MathUtils.clamp(player.x, -this.cameraMaxX, this.cameraMaxX),
+			// What lies beyond the eastern edge then is behind the cards.
+			MathUtils.clamp(player.x + aside.x, -this.cameraMaxX, this.cameraMaxX + aside.x),
 			player.y,
-			Math.min(player.z, this.cameraMaxZ),
+			Math.min(player.z + aside.z, this.cameraMaxZ),
 		);
 		this.cameraTarget.lerp(this.cameraGoal, 1 - Math.exp(-CAMERA_FOLLOW_RATE * deltaSec));
 		this.camera.position.copy(this.cameraOffset).add(this.cameraTarget);

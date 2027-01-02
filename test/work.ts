@@ -22,11 +22,15 @@ export interface Scene {
 	worker: Worker;
 }
 
-/** 住民 1 人の村。`village` は、セーブの村のうち、はじめと違うところ。 */
-export function startVillage(village: Partial<SaveData["village"]> = {}, farm = new Farm(VALLEY)): Scene {
+/** 住民 1 人の村。`village` は、セーブの村のうち、はじめと違うところ。`tallied` は、割り符を持っているか。 */
+export function startVillage(
+	village: Partial<SaveData["village"]> = {},
+	farm = new Farm(VALLEY),
+	tallied = false,
+): Scene {
 	const npc = NPCS.find(({ id }) => id === YOUNG_MAN);
 	if (npc === undefined) throw new Error("若者が NPCS にいません。");
-	const made = new Village({ ...newGame(1).village, ...village }, farm);
+	const made = new Village({ ...newGame(1).village, ...village }, farm, tallied);
 	const stroller = new Wanderer(tileCenter(npc.tx, npc.tz), npc.wander, createRandom(3), farm.blocked);
 	return { farm, village: made, worker: made.addWorker(YOUNG_MAN, stroller) };
 }

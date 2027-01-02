@@ -12,6 +12,12 @@ const STORE_KINDS: Readonly<Record<StoreDef["kind"], { room: number; holds: read
 	compost: { room: Number.POSITIVE_INFINITY, holds: ["grass"] },
 };
 
+/** How many pieces a store has room for, which may be without end. */
+export function roomOf(building: string): number {
+	const store = STORES.find(({ id }) => id === building);
+	return store === undefined ? 0 : STORE_KINDS[store.kind].room;
+}
+
 /** How much there is of something. */
 export function countOf(items: Items, item: string): number {
 	return items[item] ?? 0;
@@ -25,8 +31,14 @@ interface Store {
 export class Stores {
 	private readonly stores: ReadonlyMap<string, Store>;
 
-	/** `buildings`: what the save tells of them. Those it does not mention are empty. */
-	constructor(private readonly buildings: readonly Building[]) {
+	/**
+	 * `buildings`: what the save tells of them. Those it does not mention are empty.
+	 * `compostInUse`: whether anyone has told the hero yet what can be done with the grass.
+	 */
+	constructor(
+		private readonly buildings: readonly Building[],
+		public compostInUse = true,
+	) {
 		this.stores = new Map(
 			STORES.map((def) => {
 				const saved = buildings.find((building) => building.id === def.id);
@@ -38,6 +50,11 @@ export class Stores {
 	/** Where a store stands, or null when there is none of that name. */
 	place(id: string): StoreDef | null {
 		return this.stores.get(id)?.def ?? null;
+	}
+
+	/** False for a store that nobody has thought of using yet. Once something has lain in it, it stays in use. */
+	isInUse(id: string): boolean {
+		return this.place(id)?.kind !== "compost" || this.compostInUse || this.buildings.some((one) => one.id === id);
 	}
 
 	/** How much of something lies in a store. */
@@ -56,7 +73,7 @@ export class Stores {
 	/** How much more of something a store can take in. */
 	space(id: string, item: string): number {
 		const store = this.stores.get(id);
-		if (store === undefined || !STORE_KINDS[store.def.kind].holds.includes(item)) return 0;
+		if (store === undefined || !this.isInUse(id) || !STORE_KINDS[store.def.kind].holds.includes(item)) return 0;
 		const { total, room } = this.fill(id);
 		return Math.max(0, room - total);
 	}
