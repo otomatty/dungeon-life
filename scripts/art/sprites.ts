@@ -222,12 +222,24 @@ export function bramble(seed: number): Img {
 
 /** Grass that was cut a while ago: greener than the dry weeds where it was green. */
 const HAY = ramp("#4f4a22", "#736a2f", "#958a3e", "#b5a852", "#cfc36c", "#e2d88c");
+/** The same once it has begun to rot down. */
+const MUCK = ramp("#2a1c12", "#3d2a1a", "#513a24", "#674b2f", "#7d5f3c", "#96784e");
+
+/** The makeshift yard for cut grass. */
+export function yard(seed: number, fill: number): Img {
+	return heap(seed, fill, HAY, HAY);
+}
+
+/** The compost: brown all the way down, with the last of the grass still dry on top. */
+export function compost(seed: number, fill: number): Img {
+	return heap(seed, fill, MUCK, [...MUCK.slice(2, 5), ...HAY.slice(1, 4)]);
+}
 
 /**
- * The makeshift yard for cut grass: a heap in front of a hurdle woven from twigs (1.4 x 1.2 units).
- * `fill`: how high the grass is heaped up, from 0 (a few stalks on the ground) to 1.
+ * A heap in front of a hurdle woven from twigs (1.4 x 1.2 units). `fill`: how high it is, from 0
+ * (a few stalks on the ground) to 1. `stalks`: the colours of what lies on it.
  */
-export function yard(seed: number, fill: number): Img {
+function heap(seed: number, fill: number, body: Ramp, stalks: Ramp): Img {
 	const img = new Img(46, 38);
 	const rand = random(seed);
 	// The hurdle: twigs woven in and out between upright stakes.
@@ -258,7 +270,7 @@ export function yard(seed: number, fill: number): Img {
 			if (Math.abs(x - 23) >= half || y < top(x) || y > 37) return null;
 			const up = (y - top(x)) / height;
 			const light = 0.72 - up * 0.45 - ((x - 23) / half) * 0.22 + (noise(x * 2, y, 64, seed) - 0.5) * 0.5;
-			return shade(HAY, light, x, y, 0.8);
+			return shade(body, light, x, y, 0.8);
 		});
 	}
 	for (let stalk = 0; stalk < 14 + fill * 60; stalk++) {
@@ -267,7 +279,7 @@ export function yard(seed: number, fill: number): Img {
 		const length = 3 + rand() * 5;
 		const slope = (rand() - 0.5) * 1.1;
 		const tone = 2 + Math.floor(rand() * 4);
-		for (let k = 0; k < length; k++) img.set(x + k - length / 2, y + slope * k, at(HAY, tone));
+		for (let k = 0; k < length; k++) img.set(x + k - length / 2, y + slope * k, at(stalks, tone));
 	}
 	return img;
 }

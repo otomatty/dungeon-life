@@ -3,10 +3,12 @@
 //
 //   strolling --"watch me"--> watching --"please do that"--> working <--> stopped
 //   working --after the last card--> done --morning--> working
+//   working --around for ever, for nothing--> idle --after a while--> working
 
-import type { Area, Plan } from "../../shared/plan.ts";
+import type { Area, Plan, Question } from "../../shared/plan.ts";
 import type { Resident, Spot } from "../../shared/save.ts";
-import { CARRY, Lesson, type Card, type Deed } from "./cards.ts";
+import { CARRY, Lesson, type Card, type Deed, type WorkCard } from "./cards.ts";
+import { Course } from "./course.ts";
 import type { Farm } from "./farm.ts";
 import { MAP_DEPTH, MAP_WIDTH, tileAt, tileCenter, type TilePos } from "./map.ts";
 import { findRoute, isBeside } from "./route.ts";
@@ -23,6 +25,8 @@ const CUT_SECONDS = 0.9;
 const HANDLE_SECONDS = 0.7;
 /** Someone who has stopped looks this often whether they can go on. */
 const LOOK_AGAIN_SECONDS = 1;
+/** Someone who finds nothing to do waits this long before they go through their cards once more. */
+const IDLE_SECONDS = 5;
 
 /** Why someone cannot go on. Somebody else can do something about each of these. */
 export type Stop =
@@ -31,12 +35,12 @@ export type Stop =
 	/** There is no way to where the work is. */
 	| { why: "cutOff" };
 
-/** "idle": they have looked at every card and found nothing to do. "done": they have finished for the day. */
+/** "idle": they have looked at all their cards, or at all that is to be done for ever, and found nothing to do. "done": they have finished for the day. */
 export type Condition = "strolling" | "watching" | "working" | "stopped" | "done" | "idle";
 
 /** One thing to do before looking at the plan again. */
 interface Errand {
-	card: Card;
+	card: WorkCard;
 	/** What they work on, or reach into. They stand beside it. */
 	at: TilePos;
 	/** How long it still takes once they are there. */
@@ -67,14 +71,12 @@ export class Worker {
 
 	private readonly walker: Walker;
 	private job: Job | null = null;
-	/** Which card they are at. After the last one they are done for the day. */
-	private card = 0;
-	/** How much of that card is done. */
-	private done = 0;
+	/** Where they are in their job. At its end they are done for the day. */
+	private course = new Course([]);
 	private errand: Errand | null = null;
 	private pause = 0;
-	/** True once they have got something done since they began with the first card. */
-	private gotOn = false;
+	/** True while they wait because they went around for nothing. */
+	private idle = false;
 	private lesson: Lesson | null = null;
 	/** Where the hero was when they last set out after them, or null while they stay where they are. */
 	private followed: TilePos | null = null;
@@ -118,8 +120,8 @@ export class Worker {
 	}
 
 	/** Which of their cards they are at, or null while they are not at work. */
-	get current(): number | null {
-		return this.lesson === null && this.card < this.cards.length ? this.card : null;
+	get current(): WorkCard | null {
+		return this.lesson === null && !this.idle ? this.course.card : null;
 	}
 
 	/** How many cards they can keep in mind, while they are being shown something. */
@@ -130,7 +132,8 @@ export class Worker {
 	get condition(): Condition {
 		if (this.lesson !== null) return "watching";
 		if (this.job === null) return "strolling";
-		if (this.card >= this.job.cards.length) return this.gotOn ? "done" : "idle";
+		if (this.course.ended) return this.course.fruitful ? "done" : "idle";
+		if (this.idle) return "idle";
 		return this.stop === null ? "working" : "stopped";
 	}
 
@@ -152,13 +155,7 @@ export class Worker {
 			this.walker.facing = saved.facing;
 		}
 		this.job = job;
-		this.startOver();
-		const [mark, ...inner] = saved.task.marks;
-		// A mark that does not fit the plan: back to the first card.
-		if (mark === undefined || inner.length > 0 || mark.step > job.cards.length) return;
-		this.card = mark.step;
-		this.done = saved.task.done;
-		this.gotOn = mark.step > 0 || this.done > 0;
+		this.course = new Course(job.cards, saved.task);
 	}
 
 	/** Begins to watch the hero. A job they have stays theirs until they are given another. */
@@ -187,12 +184,12 @@ export class Worker {
 		this.lesson = null;
 		this.halt();
 		this.job = job;
-		this.startOver();
+		this.course = new Course(job.cards);
 	}
 
 	/** A new day: whoever has finished begins again. Whoever has not goes on where they are. */
 	dawn() {
-		if (this.job !== null && this.card >= this.job.cards.length) this.startOver();
+		if (this.job !== null && this.course.ended) this.course = new Course(this.job.cards);
 	}
 
 	/** `hero`: where the hero is. */
@@ -200,7 +197,7 @@ export class Worker {
 		this.justCut = null;
 		this.labouring = false;
 		if (this.lesson !== null) this.follow(deltaSec, hero);
-		else if (this.job !== null) this.work(deltaSec, this.job.cards);
+		else if (this.job !== null) this.work(deltaSec);
 		else if (this.homeward) this.goHome(deltaSec);
 		else this.stroll(deltaSec, hero);
 	}
@@ -218,7 +215,7 @@ export class Worker {
 			z: this.z,
 			facing: this.facing,
 			items: { ...this.items },
-			task: { plan: job.plan.id, marks: [{ step: this.card, round: 0, otherwise: false }], done: this.done },
+			task: { plan: job.plan.id, ...this.course.draw() },
 		};
 	}
 
@@ -226,13 +223,8 @@ export class Worker {
 		this.walker.stand();
 		this.errand = null;
 		this.stop = null;
+		this.idle = false;
 		this.pause = 0;
-	}
-
-	private startOver() {
-		this.card = 0;
-		this.done = 0;
-		this.gotOn = false;
 	}
 
 	private stroll(deltaSec: number, hero: { x: number; z: number }) {
@@ -276,12 +268,12 @@ export class Worker {
 		return findRoute(this.around.farm, this.walker.tile, (tile) => isBeside(this.around.farm, tile, goal));
 	}
 
-	private work(deltaSec: number, cards: readonly Card[]) {
+	private work(deltaSec: number) {
 		const { errand, walker } = this;
 		walker.moving = false;
 		if (errand === null) {
 			this.pause -= deltaSec;
-			if (this.pause <= 0) this.lookAtCards(cards);
+			if (this.pause <= 0) this.lookAtCards();
 			return;
 		}
 		if (!walker.walk(deltaSec, WALK_SPEED)) return;
@@ -291,38 +283,43 @@ export class Worker {
 		errand.left -= deltaSec;
 		if (errand.left > 0) return;
 		this.errand = null;
-		const got = this.carryOut(errand);
-		this.done += got;
-		if (got > 0) this.gotOn = true;
+		this.course.credit(this.carryOut(errand));
 	}
 
 	/** Finds the next thing to do: on the card they are at, or on the first one after it that there is something to do for. */
-	private lookAtCards(cards: readonly Card[]) {
+	private lookAtCards() {
+		const { course } = this;
+		const isSo = (question: Question) => this.around.stores.isSo(question);
 		// What kept them may have been put right, or may no longer matter.
 		this.stop = null;
-		for (let card = cards[this.card]; card !== undefined; card = cards[this.card]) {
-			const next = this.consider(card);
-			if (next === null) {
-				this.card++;
-				this.done = 0;
-				continue;
+		this.idle = false;
+		for (let card = course.seek(isSo); card !== "ended"; card = course.seek(isSo)) {
+			if (card === "idle") {
+				this.idle = true;
+				this.pause = IDLE_SECONDS;
+				return;
 			}
-			if ("why" in next) {
+			const next = this.consider(card);
+			if (next === null) course.pass();
+			else if (!("why" in next)) {
+				this.errand = next;
+				return;
+			} else if (!course.reconsider(isSo)) {
 				this.stop = next;
 				this.pause = LOOK_AGAIN_SECONDS;
-			} else this.errand = next;
-			return;
+				return;
+			}
 		}
 	}
 
 	/** What to do next for a card. Null when they are through with it, or when there is nothing to do for it. */
-	private consider(card: Card): Errand | Stop | null {
+	private consider(card: WorkCard): Errand | Stop | null {
 		const { stores } = this.around;
 		const { item } = card;
 		if (card.do === "reap") return this.considerReaping(card);
 		const { building } = card.at;
 		if (card.do === "put") {
-			const left = Math.min(countOf(this.items, item), (card.count ?? Number.POSITIVE_INFINITY) - this.done);
+			const left = Math.min(countOf(this.items, item), (card.count ?? Number.POSITIVE_INFINITY) - this.course.done);
 			return left <= 0 ? null : this.goTo(card, building, stores.space(building, item) > 0, { why: "full", building });
 		}
 		const wanted = this.wanted(card);
@@ -331,10 +328,10 @@ export class Worker {
 			: this.goTo(card, building, stores.stock(building, item) >= wanted, { why: "lacking", item });
 	}
 
-	private considerReaping(card: Extract<Card, { do: "reap" }>): Errand | Stop | null {
+	private considerReaping(card: Extract<WorkCard, { do: "reap" }>): Errand | Stop | null {
 		const { farm } = this.around;
 		if (countOf(this.items, card.item) >= CARRY) return null;
-		if (card.count !== null && this.done >= card.count) return null;
+		if (card.count !== null && this.course.done >= card.count) return null;
 		const ripe = ripeTiles(farm, card.at);
 		if (ripe.length === 0) return null;
 		const within = (tile: TilePos) => ripe.find((spot) => isBeside(farm, tile, spot));
@@ -343,14 +340,14 @@ export class Worker {
 		const at = route === null ? undefined : within(route.at(-1) ?? from);
 		if (route === null || at === undefined) {
 			// What they have cut so far is brought home first. Only when they get at nothing is it worth a word.
-			return this.done > 0 ? null : { why: "cutOff" };
+			return this.course.done > 0 ? null : { why: "cutOff" };
 		}
 		this.walker.setOut(route);
 		return { card, at, left: CUT_SECONDS };
 	}
 
 	/** How many pieces more they are to fetch, to hold as many as the card says. */
-	private wanted(card: Card): number {
+	private wanted(card: WorkCard): number {
 		return Math.min(card.count ?? CARRY, CARRY) - countOf(this.items, card.item);
 	}
 
@@ -358,7 +355,7 @@ export class Worker {
 	 * Sends them to a store. They go and see even if nothing can be done there, and stop only once
 	 * they stand in front of it. `otherwise`: what they stop for.
 	 */
-	private goTo(card: Card, building: string, canDo: boolean, otherwise: Stop): Errand | Stop {
+	private goTo(card: WorkCard, building: string, canDo: boolean, otherwise: Stop): Errand | Stop {
 		const { farm, stores } = this.around;
 		const at = stores.place(building);
 		if (at === null) return { why: "cutOff" };
@@ -374,7 +371,12 @@ export class Worker {
 		const { farm, stores } = this.around;
 		const { item } = card;
 		if (card.do === "put") {
-			return stores.put(card.at.building, item, (card.count ?? Number.POSITIVE_INFINITY) - this.done, this.items);
+			return stores.put(
+				card.at.building,
+				item,
+				(card.count ?? Number.POSITIVE_INFINITY) - this.course.done,
+				this.items,
+			);
 		}
 		if (card.do === "take") {
 			const wanted = this.wanted(card);

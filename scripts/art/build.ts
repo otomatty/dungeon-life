@@ -53,6 +53,11 @@ const images: Record<string, Img> = {
 	"yard-1": sprites.yard(171, 0.35),
 	"yard-2": sprites.yard(171, 0.65),
 	"yard-3": sprites.yard(171, 1),
+	// Where it is left to rot
+	"compost-0": sprites.compost(172, 0),
+	"compost-1": sprites.compost(172, 0.35),
+	"compost-2": sprites.compost(172, 0.65),
+	"compost-3": sprites.compost(172, 1),
 	"light-ray": sprites.lightRay(),
 };
 

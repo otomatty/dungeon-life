@@ -572,14 +572,20 @@ describe("the work of the village", () => {
 	it("shows the cards someone has in mind, and which of them they are at", () => {
 		const ui = new Ui();
 		expect(shown("plan")).toBe(false);
-		const plan = { title: "若者の段取り", note: "2 / 6", cards: ["刈る 草", "置く 草"], current: 1 };
+		const rows = [
+			{ text: "ずっと くり返す", depth: 0 },
+			{ text: "刈る 草", depth: 1 },
+		];
+		const plan = { title: "若者の段取り", note: "2 / 6", rows, current: 1 };
 		ui.setPlan(plan);
 		ui.setPlan({ ...plan });
 		expect(shown("plan")).toBe(true);
 		expect(text("plan-title")).toBe("若者の段取り");
 		expect(text("plan-count")).toBe("2 / 6");
 		const cards = [...byId("plan-cards", HTMLElement).children];
-		expect(cards.map((card) => card.textContent)).toEqual(["刈る 草", "置く 草"]);
+		expect(cards.map((card) => card.textContent)).toEqual(["ずっと くり返す", "刈る 草"]);
+		const [outer, inner] = cards.map((card) => card.getBoundingClientRect().left);
+		expect(inner, "what stands inside is set in").toBeGreaterThan((outer ?? 0) + 5);
 		expect(cards.map((card) => card.getAttribute("aria-current"))).toEqual([null, "step"]);
 		ui.setPlan(null);
 		expect(shown("plan")).toBe(false);
@@ -620,7 +626,7 @@ describe("the work of the village", () => {
 
 	it("is put away while the hero is underground", () => {
 		const ui = new Ui();
-		ui.setPlan({ title: "若者の段取り", note: "", cards: [], current: null });
+		ui.setPlan({ title: "若者の段取り", note: "", rows: [], current: null });
 		ui.setStopped(1);
 		ui.setTags([{ id: "yard", words: "", goods: { icon: "grass", count: "1 / 12" }, full: false, x: 1, y: 1 }]);
 		ui.setMode("dungeon");

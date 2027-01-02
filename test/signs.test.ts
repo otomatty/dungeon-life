@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { CONVERSATIONS } from "../src/client/game/content.ts";
-import { heightAt, tileCenter, YARD } from "../src/client/game/map.ts";
+import { COMPOST, heightAt, tileCenter, YARD } from "../src/client/game/map.ts";
 import { landToShow, nearestTo, nextToLookAt, planToShow, signsOf } from "../src/client/game/signs.ts";
+import type { Step } from "../src/shared/plan.ts";
 import { ASIDE, entrustMowing, FIELD, pass, startVillage, YOUNG_MAN } from "./work.ts";
 
 describe("what hangs over the village", () => {
 	it("is how full the yard is, and nothing over someone who has nothing to say", () => {
 		const { village } = startVillage();
 		const signs = signsOf(village);
-		expect(signs).toHaveLength(1);
+		expect(signs.map(({ id }) => id)).toEqual([YARD.id, COMPOST.id]);
 		const { x, z } = tileCenter(YARD.tx, YARD.tz);
 		expect(signs[0]).toMatchObject({
 			id: YARD.id,
@@ -19,6 +20,9 @@ describe("what hangs over the village", () => {
 			z,
 		});
 		expect(signs[0]?.y).toBeGreaterThan(heightAt(x, z));
+		// 肥やしの山には上限がないので、数だけを出す。
+		village.stores.put(COMPOST.id, "grass", 30, { grass: 30 });
+		expect(signsOf(village)[1]).toMatchObject({ goods: { icon: "grass", count: "30" }, full: false });
 	});
 
 	it("tells what someone carries while they work, and why they stand still once they cannot go on", () => {
@@ -50,9 +54,12 @@ describe("the cards that are shown", () => {
 		expect(planToShow(village, null)).toBeNull();
 		expect(planToShow(village, worker), "nothing to show yet").toBeNull();
 		village.teach(worker);
-		expect(planToShow(village, null)).toEqual({ title: `${name}が見ている`, note: "0 / 6", cards: [], current: null });
+		expect(planToShow(village, null)).toEqual({ title: `${name}が見ている`, note: "0 / 6", rows: [], current: null });
 		village.show({ do: "reap", item: "grass", at: FIELD });
-		expect(planToShow(village, worker)).toMatchObject({ note: "1 / 6", cards: ["刈る 草・荒れ地"] });
+		expect(planToShow(village, worker)).toMatchObject({
+			note: "1 / 6",
+			rows: [{ text: "刈る 草・荒れ地", depth: 0 }],
+		});
 	});
 
 	it("are those of someone at work only while the hero talks with them", () => {
@@ -63,9 +70,61 @@ describe("the cards that are shown", () => {
 		expect(planToShow(scene.village, scene.worker)).toEqual({
 			title: `${name}の段取り`,
 			note: "",
-			cards: ["刈る 草・荒れ地", "置く 草・置き場"],
+			rows: [
+				{ text: "刈る 草・荒れ地", depth: 0 },
+				{ text: "置く 草・置き場", depth: 0 },
+			],
 			current: 0,
 		});
+	});
+
+	it("are set in when they stand inside of another, and tell what that does with them", () => {
+		const [yard, compost] = [{ building: YARD.id }, { building: COMPOST.id }];
+		const carry: Step = { do: "put", item: "grass", count: null, at: compost };
+		const steps: Step[] = [
+			{
+				do: "repeat",
+				times: null,
+				steps: [
+					{
+						do: "if",
+						when: { is: "atLeast", ...yard, item: "grass", count: 10 },
+						steps: [{ do: "take", item: "grass", count: 10, at: yard }, carry],
+						otherwise: [{ do: "repeat", times: 3, steps: [] }],
+					},
+				],
+			},
+			{ do: "if", when: { is: "full", ...yard }, steps: [], otherwise: [] },
+			{ do: "if", when: { is: "below", building: "b1", item: "grass", count: 5 }, steps: [carry], otherwise: [] },
+		];
+		const { village, worker } = startVillage({
+			buildings: [{ id: YARD.id, kind: "yard", place: null, level: 1, work: 0, items: { grass: 12 } }],
+			plans: [{ id: "p1", steps }],
+			residents: [
+				{
+					id: YOUNG_MAN,
+					...tileCenter(48, 23),
+					facing: "down",
+					home: null,
+					skills: {},
+					items: {},
+					task: { plan: "p1", marks: [0, 0, 1].map((step) => ({ step, round: 0, otherwise: false })), done: 0 },
+				},
+			],
+		});
+		const plan = planToShow(village, worker);
+		expect(plan?.rows.map(({ text, depth }) => `${"　".repeat(depth)}${text}`)).toEqual([
+			"ずっと くり返す",
+			"　置き場の草が 10 たまったら",
+			"　　取る 草 10・置き場",
+			"　　置く 草・肥やしの山",
+			"　そうでなければ",
+			"　　3回 くり返す",
+			"置き場がいっぱいなら",
+			"建物の草が 5 より少なければ",
+			"　置く 草・肥やしの山",
+		]);
+		expect(plan?.current).toBe(3);
 	});
 });
 

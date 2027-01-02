@@ -384,7 +384,7 @@ button {
 	position: absolute;
 	top: calc(4.2em + var(--safe-top));
 	right: calc(0.8em + var(--safe-right));
-	width: 15em;
+	min-width: 15em;
 }
 
 #plan header {
@@ -405,7 +405,9 @@ button {
 	list-style: none;
 }
 
+/* What stands inside of another card is set in. */
 #plan-cards li {
+	margin-left: calc(var(--depth) * 1.4em);
 	padding: 0.1em 0.3em;
 	border: 2px solid transparent;
 	counter-increment: card;

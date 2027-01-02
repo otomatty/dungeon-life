@@ -73,7 +73,7 @@ export interface PropDef extends TilePos {
 export interface StoreDef extends TilePos {
 	/** The name by which plans and saves know it. */
 	id: string;
-	kind: "yard";
+	kind: "yard" | "compost";
 }
 
 export const MAP_WIDTH = GROUND_DRAWING[0]?.length ?? 0;
@@ -134,7 +134,9 @@ export const PROPS: readonly PropDef[] = [
 
 /** A makeshift place to heap up cut grass, between the hero's house and the fields by the road. */
 export const YARD: StoreDef = { id: "yard", kind: "yard", tx: 47, tz: 22 };
-export const STORES: readonly StoreDef[] = [YARD];
+/** Where cut grass is heaped up to rot, by the bridge. Not next to the campfire: whoever rests there must not reach into it instead. */
+export const COMPOST: StoreDef = { id: "compost", kind: "compost", tx: 45, tz: 22 };
+export const STORES: readonly StoreDef[] = [YARD, COMPOST];
 
 /** In the yard of the hero's house. */
 export const CAMPFIRE: TilePos = { tx: 52, tz: 21 };

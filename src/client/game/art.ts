@@ -2,6 +2,10 @@ import type { Texture } from "three";
 import brambleUrl from "../assets/bramble.png";
 import bushUrl from "../assets/bush.png";
 import clearedUrl from "../assets/cleared.png";
+import compost0Url from "../assets/compost-0.png";
+import compost1Url from "../assets/compost-1.png";
+import compost2Url from "../assets/compost-2.png";
+import compost3Url from "../assets/compost-3.png";
 import deadTreeUrl from "../assets/dead-tree.png";
 import doorUrl from "../assets/door.png";
 import flowersRedUrl from "../assets/flowers-red.png";
@@ -207,6 +211,7 @@ export interface Art {
 		tileMark: SpriteArt;
 		/** Where the cut grass is heaped up, from empty to full. */
 		yard: readonly SpriteArt[];
+		compost: readonly SpriteArt[];
 		barrel: SpriteArt;
 		crate: SpriteArt;
 		well: SpriteArt;
@@ -371,12 +376,13 @@ export async function loadArt(): Promise<Art> {
 			gate: coarseKitSprite(kitGateUrl),
 		}),
 	]);
-	const [window, lamp, slash, heal, yard] = await Promise.all([
+	const [window, lamp, slash, heal, yard, compost] = await Promise.all([
 		glowSprite(windowUrl, windowGlowUrl),
 		glowSprite(lampUrl, lampGlowUrl),
 		strip(kitSlashUrl, 4),
 		strip(kitHealUrl, 4),
 		Promise.all([sprite(yard0Url), sprite(yard1Url), sprite(yard2Url), sprite(yard3Url)]),
+		Promise.all([sprite(compost0Url), sprite(compost1Url), sprite(compost2Url), sprite(compost3Url)]),
 	]);
 
 	return {
@@ -397,6 +403,6 @@ export async function loadArt(): Promise<Art> {
 		},
 		ground,
 		tiles,
-		sprites: { ...sprites, trees, flowers, window, lamp, slash, heal, yard },
+		sprites: { ...sprites, trees, flowers, window, lamp, slash, heal, yard, compost },
 	};
 }

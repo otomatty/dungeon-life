@@ -1,9 +1,10 @@
 // In-game text. Kept apart from the game logic so it is easy to edit or translate.
 
-import type { Card } from "./cards.ts";
+import type { Question } from "../../shared/plan.ts";
+import type { Card, WorkCard } from "./cards.ts";
 import type { Material } from "./farm.ts";
 import type { CameraSettings, Orientation } from "./camera.ts";
-import type { StoreDef } from "./map.ts";
+import { STORES, type StoreDef } from "./map.ts";
 import type { Condition, Stop } from "./worker.ts";
 
 export interface Conversation {
@@ -83,19 +84,35 @@ function goodsName(item: string): string {
 	return names[item] ?? item;
 }
 
-const STORE_NAMES: Readonly<Record<StoreDef["kind"], string>> = { yard: "草の置き場" };
+const STORE_NAMES: Readonly<Record<StoreDef["kind"], string>> = { yard: "草の置き場", compost: "肥やしの山" };
+/** The same on a card, where there is less room for it. */
+const STORE_PLACES: Readonly<Record<StoreDef["kind"], string>> = { yard: "置き場", compost: "肥やしの山" };
 
-const CARD_WORDS: Readonly<Record<Card["do"], { work: string; place: string }>> = {
-	reap: { work: "刈る", place: "荒れ地" },
-	put: { work: "置く", place: "置き場" },
-	take: { work: "取る", place: "置き場" },
-};
-
-/** One card of a plan, in a few words: what to do with what, how much of it, and where. */
-export function describeCard(card: Card): string {
-	const { work, place } = CARD_WORDS[card.do];
-	return `${work} ${goodsName(card.item)}${card.count === null ? "" : ` ${card.count}`}・${place}`;
+/** What a card calls a building. */
+function placeName(building: string): string {
+	const store = STORES.find(({ id }) => id === building);
+	return store === undefined ? "建物" : STORE_PLACES[store.kind];
 }
+
+const CARD_WORDS: Readonly<Record<WorkCard["do"], string>> = { reap: "刈る", put: "置く", take: "取る" };
+
+/** What an `if` asks, with the words that lead over to the cards inside of it. */
+function describeQuestion(question: Question): string {
+	const place = placeName(question.building);
+	if (question.is === "full") return `${place}がいっぱいなら`;
+	const amount = `${place}の${goodsName(question.item)}が ${question.count}`;
+	return question.is === "atLeast" ? `${amount} たまったら` : `${amount} より少なければ`;
+}
+
+/** One card of a plan, in a few words: what to do with what, how much of it, and where; or what it does with the cards inside of it. */
+export function describeCard(card: Card): string {
+	if (card.do === "repeat") return card.times === null ? "ずっと くり返す" : `${card.times}回 くり返す`;
+	if (card.do === "if") return describeQuestion(card.when);
+	const place = "building" in card.at ? placeName(card.at.building) : "荒れ地";
+	return `${CARD_WORDS[card.do]} ${goodsName(card.item)}${card.count === null ? "" : ` ${card.count}`}・${place}`;
+}
+/** Stands before the cards that are for when what an `if` asks is not so. */
+export const OTHERWISE = "そうでなければ";
 
 /** What someone who has stopped says: what it is that somebody has to do something about. */
 export function complaint(stop: Stop): string {
@@ -138,9 +155,12 @@ export const WORK_TALK = {
 /** What is said in front of a store. */
 export const STORE_TALK = {
 	name: (kind: StoreDef["kind"]) => STORE_NAMES[kind],
-	empty: (room: number) => `何も置いていない。${room}まで置ける。`,
-	holds: (total: number, room: number) =>
-		total < room ? `${total}置いてある。あと${room - total}置ける。` : `${total}置いてある。もういっぱいだ。`,
+	empty: (room: number) =>
+		Number.isFinite(room) ? `何も置いていない。${room}まで置ける。` : "何も積んでいない。いくらでも積める。",
+	holds: (total: number, room: number) => {
+		if (!Number.isFinite(room)) return `${total}積んである。まだまだ積める。`;
+		return total < room ? `${total}置いてある。あと${room - total}置ける。` : `${total}置いてある。もういっぱいだ。`;
+	},
 	put: (item: string, count: number) => `${goodsName(item)}を置く(${count})`,
 	take: (item: string, count: number) => `${goodsName(item)}を取り出す(${count})`,
 	leave: "やめる",

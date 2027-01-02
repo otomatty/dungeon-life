@@ -1,3 +1,4 @@
+import { REACH } from "../src/client/game/signs.ts";
 import { describe, expect, it } from "vite-plus/test";
 import { CONVERSATIONS } from "../src/client/game/content.ts";
 import { createRandom } from "../src/client/game/random.ts";
@@ -89,6 +90,15 @@ function expectEverythingInReach(tiles: Valley) {
 		expect(reached[tz]?.[tx], `door of the house at ${house.x},${house.z}`).toBe(true);
 	}
 }
+
+describe("the campfire", () => {
+	it("is the only thing within reach of those who stand beside it, or they could not rest", () => {
+		const nearest = SIDES.flatMap(([dx, dz]) =>
+			STORES.map(({ tx, tz }) => Math.hypot(tx - CAMPFIRE.tx - dx, tz - CAMPFIRE.tz - dz)),
+		);
+		expect(Math.min(...nearest)).toBeGreaterThan(REACH);
+	});
+});
 
 describe("reading the drawings", () => {
 	it("turns every character into a tile", () => {

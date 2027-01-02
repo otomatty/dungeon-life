@@ -23,6 +23,7 @@ import { FarmView } from "../../src/client/game/farmView.ts";
 import { DayNight } from "../../src/client/game/lighting.ts";
 import { houseTopAt } from "../../src/client/game/house.ts";
 import {
+	COMPOST,
 	heightAt,
 	HOUSES,
 	LAND,
@@ -230,7 +231,7 @@ describe("the props", () => {
 	});
 });
 
-/** 置き場の絵のうち、見えているものの番号。 */
+/** 置き場と肥やしの山の絵(4 枚ずつ)のうち、見えているものの番号。 */
 const heap = ({ object }: VillageView): number[] =>
 	object.children
 		.filter((child) => child instanceof Mesh && !(child instanceof InstancedMesh))
@@ -247,7 +248,24 @@ describe("the work of the village", () => {
 			view.showStores(stores);
 			shown.push(heap(view));
 		}
-		expect(shown).toEqual([[0], [1], [2], [2], [3]]);
+		expect(shown).toEqual([
+			[0, 4],
+			[1, 4],
+			[2, 4],
+			[2, 4],
+			[3, 4],
+		]);
+	});
+
+	it("shows the compost growing too, though there is always room for more", () => {
+		const view = new VillageView(loadedArt);
+		const stores = new Stores([]);
+		const shown = [1, 19, 1, 19, 500].map((more) => {
+			stores.put(COMPOST.id, "grass", more, { grass: more });
+			view.showStores(stores);
+			return heap(view)[1];
+		});
+		expect(shown).toEqual([5, 6, 6, 7, 7]);
 	});
 
 	it("frames the land that is left to somebody, tile by tile", () => {

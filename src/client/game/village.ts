@@ -37,9 +37,9 @@ export class Village {
 		return worker;
 	}
 
-	/** Those who stand still because they cannot go on. */
+	/** Those who stand still, because they cannot go on or because they find nothing to do. */
 	get stopped(): Worker[] {
-		return this.workers.filter((worker) => worker.stop !== null);
+		return this.workers.filter(({ condition }) => condition === "stopped" || condition === "idle");
 	}
 
 	/** Who is watching what the hero does, if anyone. */

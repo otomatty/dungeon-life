@@ -106,6 +106,8 @@ CI は `bun run test:coverage` を使う。
 - **住民の仕事は `village.ts` から入る(#72)。** `Village` が置き場(`stores.ts`)と働ける住民(`worker.ts`)を持つ。教えられるのは `TEACHABLE` の人だけ。
   住民の `update` は 1 回につき多くて 1 マス刈り、刈ったマスを `justCut` に入れる。`Game.ts` がそのマスを描き直す。
   画面に何を出すかは `signs.ts` が決め、`Game.ts` と `ui.ts` は置く場所だけを決める。働いている人と見ている人は、主人公の道をふさがない(`letsPass`)。
+- **段取りのどこにいるかは `course.ts`(#72)。** くり返しと条件の札に入り、次の作業の札を探す。何ができるかは `worker.ts` が決める。
+  1 周して何もできないくり返しは、抜けるか手が空く。この決まりを崩すと、`seek` が終わらなくなる。
 - **まだできない札の段取りは、読まずに残す。** `cards.ts` の `cardsOf` が `null` を返した段取りは住民に渡さず、セーブの中身をそのまま書き戻す。
   できる札を足したら、`cardsOf` と `worker.ts` の両方に足す。
 - **正式な絵は素材キットのもの。** `src/client/assets/kit/` は `bun run import-kit` が作る。直接描き直さない。
